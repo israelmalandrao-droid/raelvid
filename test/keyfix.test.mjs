@@ -34,6 +34,28 @@ test("chave mascarada/curta/com espaço interno é detectada com aviso acionáve
   assert.equal(checkKeyFormat("").code, "missing_key");
 });
 
+test("chave JWT longa (formato CLōD eyJ..., três partes) é aceita", () => {
+  // JWT fictício: header.payload.assinatura em base64url, centenas de chars.
+  const b64 = (s) => Buffer.from(s).toString("base64url");
+  const jwt = [
+    b64(JSON.stringify({ alg: "HS256", typ: "JWT" })),
+    b64(JSON.stringify({ sub: "fake-user", userId: "fake", teamId: "fake-team",
+      projectId: "fake-project", jti: "apikey-fake", iat: 1, exp: 2, pad: "x".repeat(300) })),
+    "f".repeat(43),
+  ].join(".");
+  assert.ok(jwt.startsWith("eyJ"), jwt.slice(0, 10));
+  assert.equal(jwt.split(".").length, 3);
+  assert.ok(jwt.length > 300 && jwt.length <= 2000, `len=${jwt.length}`);
+  assert.deepEqual(checkKeyFormat(jwt), { ok: true, key: jwt });
+  assert.deepEqual(K.checkKey(` Bearer "${jwt}" `), { ok: true, key: jwt });
+  // Proteções continuam: mascarada, espaço interno e longa demais (>2000).
+  assert.equal(checkKeyFormat(jwt.slice(0, 100) + "•••").ok, false);
+  assert.equal(checkKeyFormat(jwt.slice(0, 100) + " " + jwt.slice(100)).ok, false);
+  const gigante = "eyJ" + "a".repeat(2100) + ".bbb.ccc";
+  assert.equal(checkKeyFormat(gigante).code, "key_too_long");
+  assert.equal(K.checkKey(gigante).code, "key_too_long");
+});
+
 function fakeClod(handler) {
   const calls = [];
   const fn = async (url, opts = {}) => {
