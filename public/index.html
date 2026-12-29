@@ -43,8 +43,8 @@
         </label>
         <label>Formato
           <select id="selFormato">
-            <option value="9:16" selected>9:16 celular</option>
-            <option value="16:9">16:9 TV</option>
+            <option value="9:16">9:16 celular</option>
+            <option value="16:9" selected>16:9 TV</option>
             <option value="1:1">1:1 quadrado</option>
           </select>
         </label>
@@ -58,6 +58,7 @@
       <label class="linha-modelo">Modelo de vídeo
         <select id="selModelo"><option value="clod/wan2p2-ti2v-5b">Wan 2.2 (padrão)</option></select>
       </label>
+      <p class="dica" id="avisoModelo" aria-live="polite"></p>
       <p class="dica" id="avisoDuracao">Grátis: 3 vídeos por dia, sem cartão. Vídeo longo pode sair em partes e a RAELVID junta pra você — cada parte conta no limite do dia.</p>
     </div>
 
@@ -89,7 +90,7 @@
       <label>Cortar do segundo <input id="corteInicio" type="number" min="0" step="0.5" value="0"> até
         <input id="corteFim" type="number" min="0" step="0.5" value="0"> (0 = até o fim)</label>
       <label>Formato
-        <select id="edFormato"><option value="9:16">9:16 celular</option><option value="16:9">16:9 TV</option><option value="1:1">1:1 quadrado</option><option value="original">Original</option></select>
+        <select id="edFormato"><option value="9:16">9:16 celular</option><option value="16:9" selected>16:9 TV</option><option value="1:1">1:1 quadrado</option><option value="original">Original</option></select>
       </label>
       <label>Texto na tela <input id="edTexto" type="text" placeholder="Ex.: RAELVID 🎬" maxlength="60"></label>
       <label>Filtro
@@ -167,6 +168,7 @@
 
 <script src="/editor.js"></script>
 <script src="/keys.js"></script>
+<script src="/modelos.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

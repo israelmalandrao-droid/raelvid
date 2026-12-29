@@ -95,12 +95,50 @@ $("#btnRemoverFoto").onclick = () => {
   $("#previaFoto").classList.add("escondido"); $("#btnRemoverFoto").classList.add("escondido");
 };
 
-/* modelos */
+/* modelos (limits do catálogo guiam formato/qualidade/duração — v0.2.3) */
+let modelosVideo = [window.RaelvidModelos.DEFAULT_MODEL];
+const modeloAtual = () => modelosVideo.find((m) => m.id === $("#selModelo").value) || modelosVideo[0];
+const ROTULO_FORMATO = { "9:16": "9:16 celular", "16:9": "16:9 TV", "1:1": "1:1 quadrado", "4:3": "4:3", "3:4": "3:4", "21:9": "21:9 cinema" };
+function aplicarLimitesModelo(avisar = true) {
+  const modelo = modeloAtual();
+  const escolha = window.RaelvidModelos.adjustChoice(modelo, {
+    aspect: $("#selFormato").value, resolution: $("#selQualidade").value,
+    seconds: Number($("#selDuracao").value),
+  });
+  // Formato: só os que o modelo aceita.
+  const selF = $("#selFormato");
+  const formatos = escolha.aspects.length ? escolha.aspects : ["9:16", "16:9", "1:1"];
+  selF.innerHTML = formatos.map((a) => `<option value="${a}">${ROTULO_FORMATO[a] || a}</option>`).join("");
+  selF.value = escolha.aspect;
+  // Qualidade: só as resoluções que os tamanhos do modelo entregam.
+  const selQ = $("#selQualidade");
+  const qualidades = escolha.resolutions.length ? escolha.resolutions : ["480p", "720p", "1080p"];
+  selQ.innerHTML = `<option value="">Automática</option>` +
+    qualidades.map((r) => `<option value="${r}">${r}${r === "480p" ? " rápida" : ""}</option>`).join("");
+  selQ.value = escolha.resolution && qualidades.includes(escolha.resolution) ? escolha.resolution : "";
+  const aviso = $("#avisoModelo");
+  if (aviso) {
+    const partes = [];
+    if (escolha.aspects.length === 1) partes.push(`Esse modelo só faz ${escolha.aspects[0]}${escolha.sizes.length ? ` (${escolha.sizes.join(", ")})` : ""}.`);
+    if (escolha.maxSecondsPerClip < 20) partes.push(`Clipes de até ${escolha.maxSecondsPerClip}s — vídeo mais longo sai em partes e eu junto pra você.`);
+    aviso.textContent = partes.join(" ");
+  }
+  if (avisar) escolha.adjustments
+    .filter((a) => /ajustei o formato|ajustei a qualidade/.test(a))
+    .forEach((a) => msg(a));
+  return escolha;
+}
+$("#selModelo").onchange = () => aplicarLimitesModelo(true);
+$("#selFormato").onchange = () => aplicarLimitesModelo(false);
+$("#selQualidade").onchange = () => aplicarLimitesModelo(false);
+aplicarLimitesModelo(false);
 api("/api/models").then(({ video, edit, defaultModel }) => {
   const sel = $("#selModelo");
-  const lista = video && video.length ? video : [{ id: defaultModel, name: "Wan 2.2 (padrão)" }];
+  const lista = video && video.length ? video : [window.RaelvidModelos.DEFAULT_MODEL];
+  modelosVideo = lista;
   sel.innerHTML = lista.map((m) => `<option value="${m.id}">${m.name}${m.free ? " · grátis" : ""}</option>`).join("");
   if (lista.some((m) => m.id === defaultModel)) sel.value = defaultModel;
+  aplicarLimitesModelo(true);
   const selEd = $("#selModeloEdicao");
   selEd.innerHTML = edit && edit.length
     ? edit.map((m) => `<option value="${m.id}">${m.name}</option>`).join("")
@@ -138,24 +176,25 @@ async function gerar() {
   gerando = true; $("#btnGerar").disabled = true;
   msg((modo === "foto" ? "🖼️ Animar minha foto: " : "🎬 ") + prompt, "eu");
   const seconds = Number($("#selDuracao").value);
+  const escolha = aplicarLimitesModelo(false);
+  escolha.adjustments.forEach((a) => msg(a));
   const base = {
-    model: $("#selModelo").value, prompt, aspect_ratio: $("#selFormato").value,
-    resolution: $("#selQualidade").value || undefined,
+    model: $("#selModelo").value, prompt, aspect_ratio: escolha.aspect,
+    resolution: escolha.resolution || undefined, size: escolha.size || undefined,
     image: modo === "foto" ? fotoData : undefined,
   };
   try {
+    // Partes pelos limits do modelo (ex.: 10s no Wan = 5+5), sem gastar
+    // uma tentativa que o modelo já sabe que vai recusar.
+    const chunks = window.RaelvidModelos.planChunks(seconds, escolha.durations);
     let partes;
-    try {
-      partes = [await gerarParte({ ...base, seconds }, `Gerando seu vídeo de ${seconds}s… pode levar alguns minutos.`)];
-    } catch (e) {
-      // Modelo gratuito pode limitar a duração por clipe: gera em partes de 5s e junta.
-      if (seconds > 5 && /dura|seconds|invalid|valor/i.test(e.message)) {
-        const chunks = window.RaelvidEditor.pure.planChunks(seconds, 5);
-        msg(`Esse modelo faz clipes de até 5s, então vou gerar em ${chunks.length} partes e juntar num vídeo de ${seconds}s. Cada parte conta nos 3 vídeos grátis do dia.`);
-        partes = [];
-        for (let i = 0; i < chunks.length; i++)
-          partes.push(await gerarParte({ ...base, seconds: chunks[i], prompt: `${prompt} (parte ${i + 1} de ${chunks.length}, continuação da mesma cena)` }, `Gerando parte ${i + 1} de ${chunks.length}…`));
-      } else throw e;
+    if (chunks.length === 1) {
+      partes = [await gerarParte({ ...base, seconds: chunks[0] }, `Gerando seu vídeo de ${seconds}s… pode levar alguns minutos.`)];
+    } else {
+      msg(`Vou gerar em ${chunks.length} partes de até ${escolha.maxSecondsPerClip}s e juntar num vídeo de ${seconds}s. Cada parte conta nos 3 vídeos grátis do dia.`);
+      partes = [];
+      for (let i = 0; i < chunks.length; i++)
+        partes.push(await gerarParte({ ...base, seconds: chunks[i], prompt: `${prompt} (parte ${i + 1} de ${chunks.length}, continuação da mesma cena)` }, `Gerando parte ${i + 1} de ${chunks.length}…`));
     }
     if (partes.length === 1) mostrarVideo(partes[0], prompt, seconds);
     else await juntarPartes(partes, prompt, seconds);
@@ -195,6 +234,7 @@ async function gerarParte(payload, aviso) {
         method: "POST",
         body: JSON.stringify({ ...payload, provider: k.provedor, idempotencyKey }),
       }, k.chave);
+      if (criado.avisoAjuste) msg(criado.avisoAjuste);
       const inicio = Date.now();
       while (true) {
         const atual = await api(`/api/jobs/${k.provedor}/${encodeURIComponent(criado.id)}`, {}, k.chave);
