@@ -10,7 +10,7 @@ Gerador de vídeos com IA, gratuito e sem cartão, feito para celular. Roda como
 - **Meus vídeos**: histórico no aparelho com prompt, data e baixar.
 
 ## Chaves gratuitas (verificado em fontes oficiais em 2026-12-29)
-- **CLōD** (principal): https://app.clod.io → API keys. Sem cartão, 3 vídeos grátis/dia por conta, texto grátis. Texto→vídeo, foto→vídeo, edição por IA e chat. Doc: https://api.clod.io/llms.txt
+- **CLōD** (principal): link direto https://app.clod.io/user/api-keys → Generate Key → preset **API** ou **Full** (não Read-only/Billing), sem budget zero, e copie a chave inteira na hora em que ela aparece (depois fica escondida com ••• e não dá para copiar de novo). Sem cartão, 3 vídeos grátis/dia por conta, texto grátis. Texto→vídeo, foto→vídeo, edição por IA e chat. Doc: https://api.clod.io/llms.txt
 - **Agnes AI**: https://platform.agnes-ai.com → API Keys. Agnes Video 2.5 Flash 720P a US$ 0/s em promoção por tempo limitado (tabela US$ 0,025/s), clipes de 4–12s. Texto→vídeo. Doc: https://www.agnes-ai.com/en/docs/agnes-video-25-flash
 - **Magic Hour**: https://magichour.ai → Developer Hub → API Keys. Conta grátis sem cartão com créditos no cadastro; LTX 2.5 em 480p, até 10s (5s = 120 créditos). Texto→vídeo. Doc: https://docs.magichour.ai/tools/video/text-to-video
 - **Pollinations**: https://enter.pollinations.ai, créditos Pollen (missões Quest grátis). Texto→vídeo.
@@ -33,7 +33,7 @@ O servidor roda o rodízio entre elas com pausa em limite. **Não ligue num site
 ## Rodar local
 ```bash
 npm start        # http://localhost:3000
-npm test         # 27 testes com provedores fake
+npm test         # 34 testes com provedores fake
 ```
 
 ## Publicar (Render free)
@@ -45,6 +45,7 @@ npm test         # 27 testes com provedores fake
 - `src/clod.mjs` — cliente CLōD (vídeo assíncrono, foto→vídeo via campo `image`, edição via `/video-edits`, chat).
 - `src/pollinations.mjs` — cliente Pollinations (`GET /video/{prompt}`, teste via `/account/balance`).
 - `src/agnes.mjs` / `src/magichour.mjs` — clientes Agnes (job assíncrono) e Magic Hour (créditos, teste via `/v1/account`).
+- `src/keyutil.mjs` — normalização da chave colada (espaços/aspas/Bearer) e detecção de chave mascarada/incompleta.
 - `src/providers.mjs` — camada única de provedores + catálogo oficial + modo servidor opcional. Provedor novo entra aqui sem reconstruir o resto.
 - `public/` — telas (Criar/chat, Meus vídeos, Editar, Gerenciador de APIs, Ajuda), editor local e rotação inteligente de chaves.
 - `test/` — testes com fakes. `docs/` — screenshots mobile.
