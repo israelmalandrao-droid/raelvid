@@ -12,7 +12,7 @@
 <header class="topo">
   <div class="logo">🎬 RAELVID</div>
   <div class="topo-sub">vídeos com IA · grátis</div>
-  <button id="btnChaveTopo" class="chip-chave" type="button">🔑 Chaves</button>
+  <button id="btnChaveTopo" class="chip-chave" type="button">🔑 APIs</button>
 </header>
 
 <main>
@@ -107,17 +107,26 @@
     </div>
   </section>
 
-  <!-- CHAVES -->
+  <!-- GERENCIADOR DE APIs -->
   <section id="tela-chave" class="tela">
-    <h2>🔑 Minhas chaves</h2>
-    <p>Cadastre <strong>várias chaves grátis</strong>: quando o limite de uma acabar, a RAELVID passa pra próxima sozinha, sem você pedir de novo.</p>
+    <h2>🔑 Gerenciador de APIs</h2>
+    <p>Cadastre <strong>várias chaves grátis</strong> de provedores diferentes: quando o limite de uma acabar, a RAELVID passa pra próxima sozinha, sem você pedir de novo.</p>
+    <p class="dica">🔒 Suas chaves ficam <strong>só neste aparelho</strong>. É de propósito: este site é público, então chave guardada no servidor seria usada por qualquer visitante e queimaria a sua cota. Depois de salvas, só aparecem os últimos caracteres.</p>
+
+    <h3>Provedores gratuitos confirmados</h3>
+    <p class="dica" id="catalogoInfo">Carregando catálogo…</p>
+    <div id="catalogoProvedores"></div>
+
+    <h3>Minhas chaves</h3>
     <div id="listaChaves"></div>
 
     <h3>Adicionar chave</h3>
     <label>Provedor
       <select id="novaProvedor">
-        <option value="clod">CLōD — 3 vídeos grátis/dia (app.clod.io)</option>
-        <option value="pollinations">Pollinations — créditos Quest (enter.pollinations.ai)</option>
+        <option value="clod">CLōD — 3 vídeos grátis/dia</option>
+        <option value="agnes">Agnes AI — vídeo grátis por tempo limitado</option>
+        <option value="magichour">Magic Hour — créditos grátis no cadastro</option>
+        <option value="pollinations">Pollinations — créditos Quest</option>
       </select>
     </label>
     <p class="dica" id="dicaProvedor"></p>
@@ -125,7 +134,11 @@
     <label>Chave <input id="novaChave" type="password" autocomplete="off" placeholder="Cole a chave aqui"></label>
     <button id="btnAdicionarChave" type="button" class="btn-principal">Adicionar e testar</button>
     <p id="statusChave" class="dica" aria-live="polite"></p>
-    <p class="dica">As chaves ficam salvas <strong>só neste aparelho</strong> (navegador), nunca no servidor da RAELVID, e depois de salvas só aparecem os últimos caracteres. Nunca mande sua chave pra ninguém no chat. A ordem da lista é a ordem de uso — use ↑ ↓ pra mudar a prioridade.</p>
+    <p class="dica">A ordem da lista é a ordem de uso — use ↑ ↓ pra mudar a prioridade. Nunca mande sua chave pra ninguém no chat. Criar conta e chave é sempre no site oficial do provedor, com a sua conta: a RAELVID nunca cria contas nem inventa chaves.</p>
+
+    <h3>Uso recente</h3>
+    <div id="historicoUso"><p class="dica">Nenhuma geração ainda.</p></div>
+    <p class="dica" id="modoServidorInfo"></p>
   </section>
 
   <!-- AJUDA -->
@@ -148,7 +161,7 @@
   <button type="button" data-tela="criar" class="ativo">🎬<span>Criar</span></button>
   <button type="button" data-tela="videos">📁<span>Meus vídeos</span></button>
   <button type="button" data-tela="editar">✂️<span>Editar</span></button>
-  <button type="button" data-tela="chave">🔑<span>Chaves</span></button>
+  <button type="button" data-tela="chave">🔑<span>APIs</span></button>
   <button type="button" data-tela="ajuda">❓<span>Ajuda</span></button>
 </nav>
 
