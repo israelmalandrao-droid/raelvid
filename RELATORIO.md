@@ -33,3 +33,29 @@ Raiz: `package.json`, `render.yaml`, `.gitignore`, `README.md`, `RELATORIO.md`
 
 Zip sem segredos/node_modules: `~/workspace/raelvid.zip`.
 Não publicado ainda — próximo passo é o Israel confirmar para criar o repositório e publicar no Render free, depois cadastrar a(s) chave(s) dele e testar a primeira geração.
+
+## v0.2.0 — Gerenciador de APIs inteligente (2026-12-29, não publicada)
+Pedido do Israel: sistema que encontre provedores com API gratuita oficial, gerencie as chaves autorizadas dele e alterne automaticamente quando a cota acabar, sem inventar chaves/contas e sem burlar limites.
+
+### Provedores confirmados em fontes oficiais (2026-12-29)
+- **CLōD** (app.clod.io; doc api.clod.io/llms.txt): 3 vídeos/dia, 5 imagens/dia, texto grátis 50/dia, sem cartão; depois créditos a partir de US$ 5.
+- **Agnes AI** (platform.agnes-ai.com; doc agnes-ai.com/en/docs/agnes-video-25-flash): agnes-video-2.5-flash 720P, 4–12s, US$ 0/s em promoção por tempo limitado (tabela US$ 0,025/s). Foto→vídeo exige URL pública, então aqui só texto→vídeo.
+- **Magic Hour** (magichour.ai; doc docs.magichour.ai/tools/video/text-to-video): conta grátis sem cartão com créditos no cadastro (quantidade não publicada), LTX 2.5 480p no Free, até 10s, 5s = 120 créditos. Cota inicial, não renova diariamente.
+- **Pollinations** (enter.pollinations.ai): chave grátis, créditos Pollen via missões Quest.
+- Não incluídos (sem API de vídeo gratuita oficial): Google Veo/Gemini API, Runway, Kling, Pika, Luma, fal, Replicate.
+
+### O que foi implementado
+- **Gerenciador de APIs** (evolui a tela Chaves, dados da v0.1 migrados sem perda): cartões por provedor com "Pegar chave grátis", limites/modelos/preço após cota; adicionar chave com apelido, testar conexão real sem gastar vídeo (CLōD/Agnes via lista de modelos, Magic Hour via saldo, Pollinations via balance), estado válida/limite/indisponível/inválida/desativada, ativar/desativar, substituir, remover, prioridade, vídeos hoje, último uso/modelo e histórico de uso recente (sem segredos).
+- **Rotação inteligente**: prioridade + saúde, Retry-After vira cooldown, circuit breaker em 5xx/rede com pausa crescente, limite de tentativas, mesma chave de idempotência em todas as tentativas (não duplica job/cobrança), erro comum não gasta outras chaves, mensagem clara com horário estimado de recuperação quando nenhuma chave está disponível.
+- **Camada única de provedores** (`src/providers.mjs`): interface comum testar/modelos/gerar/status; CLōD, Agnes e Magic Hour geram pela rota unificada `/api/jobs`, Pollinations mantém a rota síncrona. Provedor novo entra sem reconstruir o programa.
+- **Segurança das chaves**: padrão BYOK só no aparelho, explicado na tela (site público + chave no servidor = visitante queimando a cota dele). Modo servidor opcional via variáveis de ambiente (`RAELVID_SERVER_KEYS=1` + `RAELVID_*_KEYS`), desligado por padrão, com aviso de uso privado; status nunca expõe as chaves. Cadastro de conta/chave continua sendo ele, no site oficial — nada de contas em massa, e-mail temporário ou chave de terceiros.
+
+### Verificação
+- `npm test`: **27/27** (catálogo, teste de conexão dos 4 provedores, payload/job Agnes e Magic Hour, Retry-After/cooldown, circuit breaker, limite de tentativas, desativada, nenhuma disponível com dica, migração v0.1, uso sem segredo, modo servidor desligado por padrão + todos os testes da v0.1).
+- Servidor local: `/api/health` v0.2.0, `/api/providers` com catálogo e modo servidor desligado, erro claro sem chave.
+- Screenshot mobile do Gerenciador: `docs/tela-gerenciador.png` (+ `-2.png` com chaves de exemplo e uso recente).
+- Geração real com Agnes/Magic Hour **não testada**: depende das chaves gratuitas do Israel.
+
+### Arquivos alterados/novos na v0.2.0
+Novos: `src/providers.mjs`, `src/agnes.mjs`, `src/magichour.mjs`, `test/manager.test.mjs`, `docs/tela-gerenciador.png`, `docs/tela-gerenciador-2.png`
+Alterados: `package.json` (0.2.0), `src/server.mjs`, `src/clod.mjs`, `src/pollinations.mjs`, `public/index.html`, `public/app.js`, `public/keys.js`, `test/keys.test.mjs`, `README.md`, `RELATORIO.md`

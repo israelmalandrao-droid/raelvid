@@ -1,1 +1,15 @@
-{"description":"RAELVID — gerador de vídeos com IA (texto→vídeo, foto→vídeo e edição), gratuito, com chave do próprio usuário.","engines":{"node":">=20"},"name":"raelvid","private":true,"scripts":{"dev":"node --watch src/server.mjs","start":"node src/server.mjs","test":"node --test test/*.test.mjs"},"type":"module","version":"0.1.0"}
+{
+  "description": "RAELVID — gerador de vídeos com IA (texto→vídeo, foto→vídeo e edição), gratuito, com chave do próprio usuário.",
+  "engines": {
+    "node": ">=20"
+  },
+  "name": "raelvid",
+  "private": true,
+  "scripts": {
+    "dev": "node --watch src/server.mjs",
+    "start": "node src/server.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "type": "module",
+  "version": "0.2.0"
+}

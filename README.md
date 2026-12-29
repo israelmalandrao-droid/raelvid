@@ -6,14 +6,23 @@ Gerador de vídeos com IA, gratuito e sem cartão, feito para celular. Roda como
 - **Texto → Vídeo** e **Foto → Vídeo** (a foto vira o primeiro quadro e a IA anima), até **20 segundos** (5/10/15/20s). Se o modelo gratuito fizer clipes curtos, gera em partes e junta num vídeo só.
 - **Caixa de diálogo acoplada**: conversa com a IA para melhorar a ideia antes de gerar; o vídeo aparece na conversa com player e botão de baixar.
 - **Editar vídeo**: edição local no aparelho (cortar, formato 9:16/16:9/1:1, texto na tela, filtro, exportar WebM/MP4) sem limite; e edição por IA quando há modelo de edição disponível na chave.
-- **Várias chaves com rodízio automático**: cadastre quantas chaves quiser (CLōD e Pollinations). Quando o limite de uma acaba, a RAELVID passa para a próxima sozinha e avisa na conversa. Chave recusada é marcada e pulada.
+- **Gerenciador de APIs inteligente**: catálogo de provedores gratuitos confirmados em documentação oficial (CLōD, Agnes AI, Magic Hour, Pollinations) com limites, modelos e botão "Pegar chave grátis". Cadastre várias chaves, teste a conexão sem gastar vídeo, ative/desative/substitua/remova, mude a prioridade e veja estado, vídeos de hoje e uso recente. A rotação é automática: limite acabou ou provedor caiu, ela passa pra próxima chave sozinha (respeitando Retry-After e com pausa temporária em erro do provedor), sem duplicar geração.
 - **Meus vídeos**: histórico no aparelho com prompt, data e baixar.
 
-## Chaves gratuitas
-- **CLōD** (principal): conta em https://app.clod.io → API keys. Sem cartão, 3 vídeos grátis/dia por conta, modelos de texto grátis. Texto→vídeo, foto→vídeo e edição por IA.
-- **Pollinations**: chave em https://enter.pollinations.ai, usa créditos Pollen (Quest). Texto→vídeo.
+## Chaves gratuitas (verificado em fontes oficiais em 2026-12-29)
+- **CLōD** (principal): https://app.clod.io → API keys. Sem cartão, 3 vídeos grátis/dia por conta, texto grátis. Texto→vídeo, foto→vídeo, edição por IA e chat. Doc: https://api.clod.io/llms.txt
+- **Agnes AI**: https://platform.agnes-ai.com → API Keys. Agnes Video 2.5 Flash 720P a US$ 0/s em promoção por tempo limitado (tabela US$ 0,025/s), clipes de 4–12s. Texto→vídeo. Doc: https://www.agnes-ai.com/en/docs/agnes-video-25-flash
+- **Magic Hour**: https://magichour.ai → Developer Hub → API Keys. Conta grátis sem cartão com créditos no cadastro; LTX 2.5 em 480p, até 10s (5s = 120 créditos). Texto→vídeo. Doc: https://docs.magichour.ai/tools/video/text-to-video
+- **Pollinations**: https://enter.pollinations.ai, créditos Pollen (missões Quest grátis). Texto→vídeo.
 
-As chaves ficam salvas **só no aparelho** (localStorage), nunca no servidor nem em logs, e depois de salvas só aparecem os últimos 4 caracteres.
+Pesquisados e **não** incluídos por não terem API de vídeo gratuita oficial: Google Veo/Gemini API, Runway, Kling, Pika, Luma, fal, Replicate.
+
+As chaves ficam salvas **só no aparelho** (localStorage), nunca no servidor nem em logs, e depois de salvas só aparecem os últimos 4 caracteres. Isso é de propósito: o site é público e chave no servidor seria usada por qualquer visitante, queimando a cota do dono.
+
+### Modo servidor (opcional, desligado por padrão, só uso privado)
+Para uma cópia privada, dá para ligar chaves por variáveis de ambiente:
+`RAELVID_SERVER_KEYS=1` e `RAELVID_CLOD_KEYS=chave1,chave2` (idem `RAELVID_AGNES_KEYS`, `RAELVID_MAGICHOUR_KEYS`, `RAELVID_POLLINATIONS_KEYS`).
+O servidor roda o rodízio entre elas com pausa em limite. **Não ligue num site público**: qualquer visitante consome a cota.
 
 ## Limites honestos do gratuito
 - CLōD: 3 vídeos/dia por conta (renova à meia-noite UTC). Vídeo em partes consome 1 do limite por parte.
@@ -24,7 +33,7 @@ As chaves ficam salvas **só no aparelho** (localStorage), nunca no servidor nem
 ## Rodar local
 ```bash
 npm start        # http://localhost:3000
-npm test         # 18 testes com provedores fake
+npm test         # 27 testes com provedores fake
 ```
 
 ## Publicar (Render free)
@@ -35,5 +44,7 @@ npm test         # 18 testes com provedores fake
 - `src/server.mjs` — servidor Node sem dependências; serve o site e repassa pedidos aos provedores (chave só em memória, upstream fixo, anti-SSRF, rate limit).
 - `src/clod.mjs` — cliente CLōD (vídeo assíncrono, foto→vídeo via campo `image`, edição via `/video-edits`, chat).
 - `src/pollinations.mjs` — cliente Pollinations (`GET /video/{prompt}`, teste via `/account/balance`).
-- `public/` — telas (Criar/chat, Meus vídeos, Editar, Chaves, Ajuda), editor local e rodízio de chaves.
+- `src/agnes.mjs` / `src/magichour.mjs` — clientes Agnes (job assíncrono) e Magic Hour (créditos, teste via `/v1/account`).
+- `src/providers.mjs` — camada única de provedores + catálogo oficial + modo servidor opcional. Provedor novo entra aqui sem reconstruir o resto.
+- `public/` — telas (Criar/chat, Meus vídeos, Editar, Gerenciador de APIs, Ajuda), editor local e rotação inteligente de chaves.
 - `test/` — testes com fakes. `docs/` — screenshots mobile.
