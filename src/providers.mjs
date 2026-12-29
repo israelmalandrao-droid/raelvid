@@ -5,7 +5,7 @@
 //
 // Catálogo verificado em sites/documentações OFICIAIS em 2026-12-29.
 // Só entra provedor confirmado; candidato sem confirmação fica fora.
-import { createClodClient, buildVideoPayload, pickVideoModels, DEFAULT_VIDEO_MODEL } from "./clod.mjs";
+import { createClodClient, pickVideoModels, DEFAULT_VIDEO_MODEL } from "./clod.mjs";
 import { createPollinationsClient, DEFAULT_POLLINATIONS_MODEL } from "./pollinations.mjs";
 import { createAgnesClient, buildAgnesPayload, AGNES_MODEL } from "./agnes.mjs";
 import { createMagicHourClient, buildMagicHourPayload, MAGICHOUR_MODEL } from "./magichour.mjs";
@@ -84,7 +84,7 @@ export function createProviders(fetchFn = fetch) {
       id: "clod",
       testKey: (key) => clod.testKey(key),
       listModels: async (key) => pickVideoModels(await clod.listModels(key)).video,
-      createVideo: (key, req, idem) => clod.createVideo(key, buildVideoPayload(req), idem),
+      createVideo: (key, req, idem) => clod.createVideoSafe(key, req, idem),
       getVideo: (key, id) => clod.getVideo(key, id),
       cancelVideo: (key, id) => clod.cancelVideo(key, id),
       videoContent: (key, id) => clod.videoContent(key, id),

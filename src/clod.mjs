@@ -7,8 +7,19 @@ export const CLOD_BASE = "https://api.clod.io/v1";
 // Modelos de texto marcados como gratuitos no catálogo público (2026-12-29).
 export const FREE_CHAT_MODELS = ["clod/gemma-4-31b-it"];
 
-// Modelo de vídeo padrão: texto→vídeo e foto→vídeo, 720p (exemplo da documentação oficial).
+// Modelo de vídeo padrão: texto→vídeo e foto→vídeo (exemplo da documentação
+// oficial). Decisão v0.2.3: mantido como padrão porque o catálogo ao vivo
+// (2026-12-29) não marca NENHUM modelo de vídeo como free nem confirma outro
+// modelo elegível ao free diário — trocar o padrão por um modelo 9:16
+// (ex.: LTX 2.5) poderia queimar saldo/cota sem garantia de gratuidade.
+// Em vez disso, a tela e o payload respeitam os limits dele (só 16:9).
 export const DEFAULT_VIDEO_MODEL = "clod/wan2p2-ti2v-5b";
+
+// Limits conhecidos do modelo padrão (catálogo ao vivo CLōD, 2026-12-29),
+// usados se o catálogo não carregar: só 16:9, tamanho único, clipes de 1–5s.
+export const DEFAULT_MODEL_LIMITS = {
+  durations: [1, 2, 3, 4, 5], sizes: ["1280x704"], aspects: ["16:9"], startFrame: true,
+};
 
 export const DURATIONS = [5, 10, 15, 20];
 export const ASPECTS = ["9:16", "16:9", "1:1"];
@@ -24,6 +35,90 @@ export function planChunks(seconds, maxPerClip = 5) {
     const part = Math.min(maxPerClip, rest);
     chunks.push(part);
     rest -= part;
+  }
+  return chunks;
+}
+
+// ---- Limits do catálogo (v0.2.3) -------------------------------------------
+// Cada modelo aceita só certos formatos/tamanhos/durações. Enviar
+// aspect_ratio/resolution genéricos fora disso = invalid_aspect_ratio /
+// invalid_resolution (foi o erro do Israel em todos os formatos: o Wan
+// padrão só faz 16:9 em 1280x704, clipes de até 5s). A regra agora:
+// montar o pedido a partir dos limits — size válido do modelo, sem
+// aspect_ratio/resolution redundantes, segundos dentro do aceito.
+
+export function normalizeLimits(m) {
+  const lim = m?.limits || m || {};
+  const durations = (lim.video_durations || lim.durations || []).filter((d) => d > 0);
+  const sizes = (lim.video_sizes || lim.sizes || []).filter((x) => /^\d+x\d+$/.test(x));
+  let aspects = lim.video_aspect_ratios || lim.aspects || [];
+  if (!aspects.length && sizes.length) aspects = [...new Set(sizes.map(aspectOfSize).filter(Boolean))];
+  return {
+    durations, sizes, aspects,
+    startFrame: !!(lim.supports_start_frame ?? lim.video_first_frame ?? lim.startFrame),
+  };
+}
+
+export function aspectOfSize(size) {
+  const m = String(size).match(/^(\d+)x(\d+)$/);
+  if (!m) return null;
+  const ratio = Number(m[1]) / Number(m[2]);
+  const known = [["16:9", 16 / 9], ["9:16", 9 / 16], ["1:1", 1], ["4:3", 4 / 3], ["3:4", 3 / 4], ["21:9", 21 / 9]];
+  const hit = known.find(([, r]) => Math.abs(ratio - r) < 0.06);
+  return hit ? hit[0] : null;
+}
+
+const resolutionTarget = (resolution) =>
+  ({ "480p": 480, "540p": 540, "720p": 720, "1080p": 1080, "2k": 1440, "4k": 2160 })[String(resolution || "").toLowerCase()] || 720;
+
+// Escolhe um size válido do modelo para o formato/qualidade pedidos.
+export function sizeForChoice(sizes, aspect, resolution) {
+  if (!sizes?.length) return null;
+  const target = resolutionTarget(resolution);
+  const height = (s) => Number(s.split("x")[1]);
+  const matching = sizes.filter((s) => aspectOfSize(s) === aspect);
+  const pool = matching.length ? matching : sizes;
+  return [...pool].sort((a, b) => Math.abs(height(a) - target) - Math.abs(height(b) - target))[0];
+}
+
+// Ajusta formato/qualidade/duração aos limits do modelo. Função pura
+// (espelhada em public/modelos.js para a tela). Retorna a escolha segura
+// + avisos em pt-BR do que foi ajustado automaticamente.
+export function resolveVideoChoice(modelInfo, { aspect = "9:16", resolution = "", seconds = 5 } = {}) {
+  const limits = normalizeLimits(modelInfo || {});
+  const adjustments = [];
+  let chosenAspect = aspect;
+  if (limits.aspects.length && !limits.aspects.includes(aspect)) {
+    chosenAspect = limits.aspects.includes("16:9") ? "16:9" : limits.aspects[0];
+    adjustments.push(`Esse modelo só faz ${limits.aspects.join(", ")}; ajustei o formato para ${chosenAspect} pra você.`);
+  }
+  const size = sizeForChoice(limits.sizes, chosenAspect, resolution);
+  if (size && resolution) {
+    const h = Number(size.split("x")[1]);
+    if (Math.abs(h - resolutionTarget(resolution)) > 80)
+      adjustments.push(`Esse modelo gera em ${size}; ajustei a qualidade pra você.`);
+  }
+  const maxSecondsPerClip = limits.durations.length ? Math.max(...limits.durations) : 20;
+  if (seconds > maxSecondsPerClip)
+    adjustments.push(`Esse modelo faz clipes de até ${maxSecondsPerClip}s; vou gerar em partes e juntar num vídeo de ${seconds}s.`);
+  return { aspect: chosenAspect, size, resolution: size ? null : (resolution || null),
+    maxSecondsPerClip, durations: limits.durations, sizes: limits.sizes,
+    aspects: limits.aspects, adjustments };
+}
+
+// Parte a duração total em clipes que o modelo aceita (ex.: 10s no Wan = 5+5).
+export function planChunksForLimits(total, durations) {
+  const secs = Math.max(1, Math.min(20, Math.round(Number(total) || 5)));
+  const allowed = [...new Set((durations || []).filter((d) => d > 0))].sort((a, b) => b - a);
+  if (!allowed.length) return planChunks(secs, 5);
+  if (allowed.includes(secs)) return [secs];
+  const chunks = [];
+  let rest = secs;
+  while (rest > 0) {
+    const part = allowed.find((d) => d <= rest) || Math.min(...allowed);
+    chunks.push(part);
+    rest -= part;
+    if (chunks.length > 10) break;
   }
   return chunks;
 }
@@ -52,11 +147,40 @@ export function approxBase64Bytes(dataUri) {
   return Math.floor((b64.length * 3) / 4);
 }
 
-export function buildVideoPayload({ model, prompt, seconds, aspect, resolution, image }) {
-  const payload = { model: model || DEFAULT_VIDEO_MODEL, prompt, seconds };
-  if (aspect) payload.aspect_ratio = aspect;
-  if (resolution) payload.resolution = resolution;
+export function buildVideoPayload({ model, prompt, seconds, aspect, resolution, image, limits, modelInfo, size }) {
+  const info = modelInfo || (limits ? { limits } : null) ||
+    (!model || model === DEFAULT_VIDEO_MODEL ? { limits: DEFAULT_MODEL_LIMITS } : null);
+  const choice = resolveVideoChoice(info, { aspect: aspect || "9:16", resolution, seconds });
+  // Segundos dentro do que o modelo aceita num clipe (a tela já parte em
+  // pedaços; aqui é a última trava para nunca mandar duração recusada).
+  const clipSeconds = choice.durations.length
+    ? (choice.durations.includes(seconds) ? seconds
+      : [...choice.durations].filter((d) => d <= seconds).sort((a, b) => b - a)[0] || Math.min(...choice.durations))
+    : seconds;
+  const payload = { model: model || DEFAULT_VIDEO_MODEL, prompt, seconds: clipSeconds };
+  const chosenSize = size && choice.sizes.includes(size) ? size : choice.size;
+  if (chosenSize) {
+    // size válido do modelo manda no formato: aspect_ratio/resolution
+    // genéricos fora dos limits são o que gerava invalid_aspect_ratio.
+    payload.size = chosenSize;
+  } else {
+    if (choice.aspect) payload.aspect_ratio = choice.aspect;
+    if (resolution) payload.resolution = resolution;
+  }
   if (image) payload.image = image; // foto→vídeo: campo oficial "image" (URL ou data URI)
+  return payload;
+}
+
+// Combinação segura: primeiro size/aspect válido do modelo, sem
+// aspect_ratio/resolution, segundos dentro dos limits.
+export function safeVideoPayload(req) {
+  const info = req.modelInfo || (req.limits ? { limits: req.limits } : null) ||
+    (!req.model || req.model === DEFAULT_VIDEO_MODEL ? { limits: DEFAULT_MODEL_LIMITS } : null);
+  const limits = normalizeLimits(info || {});
+  const payload = buildVideoPayload({ ...req, aspect: limits.aspects[0] || req.aspect, resolution: "" });
+  if (limits.sizes.length) payload.size = limits.sizes[0];
+  delete payload.aspect_ratio;
+  delete payload.resolution;
   return payload;
 }
 
@@ -177,6 +301,30 @@ export function createClodClient(fetchFn = fetch) {
         key, method: "POST", body: payload,
         headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {},
       }),
+    // Gera já montando o payload pelos limits; se mesmo assim o provedor
+    // recusar formato/qualidade, tenta UMA vez com a combinação segura do
+    // modelo antes de mostrar erro. A 1ª tentativa recusada não cria job
+    // nem cobra; a 2ª usa idempotência derivada ("-seguro") porque a CLōD
+    // responde 409 se a mesma Idempotency-Key vier com corpo diferente —
+    // assim continua sendo um job só, sem duplicar cobrança.
+    createVideoSafe: async (key, req, idempotencyKey) => {
+      const payload = buildVideoPayload(req);
+      try {
+        return await callJson(fetchFn, "/videos", {
+          key, method: "POST", body: payload,
+          headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {},
+        });
+      } catch (e) {
+        if (e.code !== "invalid_aspect_ratio" && e.code !== "invalid_resolution") throw e;
+        const safe = safeVideoPayload(req);
+        if (JSON.stringify(safe) === JSON.stringify(payload)) throw e;
+        const job = await callJson(fetchFn, "/videos", {
+          key, method: "POST", body: safe,
+          headers: idempotencyKey ? { "Idempotency-Key": `${idempotencyKey}-seguro` } : {},
+        });
+        return { ...job, avisoAjuste: `Esse modelo não aceitou aquele formato/qualidade, então ajustei automaticamente para ${safe.size || "o formato dele"} e gerei assim.` };
+      }
+    },
     getVideo: (key, id) => callJson(fetchFn, `/videos/${encodeURIComponent(id)}`, { key }),
     cancelVideo: (key, id) => callJson(fetchFn, `/videos/${encodeURIComponent(id)}/cancel`, { key, method: "POST", body: {} }),
     createVideoEdit: (key, payload, idempotencyKey) =>
@@ -197,12 +345,18 @@ export function pickVideoModels(catalog) {
   const kindOf = (m) => String(m.modality || m.kind || m.type || (m.types || []).map((t) => t.key).join(" ") || "");
   const video = list.filter((m) => kindOf(m) === "video" || (/video/.test(kindOf(m)) && !/edit/.test(kindOf(m))));
   const edit = list.filter((m) => kindOf(m) === "video_edit" || /video_edit|video-edit/.test(kindOf(m)));
-  const slim = (m) => ({
-    id: m.id, name: m.display_name || m.name || m.id, free: !!m.free,
-    durations: (m.limits?.video_durations || []).filter((d) => d > 0),
-    aspects: m.limits?.video_aspect_ratios || [],
-    startFrame: !!(m.limits?.supports_start_frame ?? m.limits?.video_first_frame),
-  });
+  const slim = (m) => {
+    const limits = normalizeLimits(m);
+    const resolutions = [...new Set(limits.sizes.map((s) => {
+      const h = Number(s.split("x")[1]);
+      return h <= 540 ? "480p" : h <= 800 ? "720p" : h <= 1200 ? "1080p" : h <= 1600 ? "2k" : "4k";
+    }))];
+    return {
+      id: m.id, name: m.display_name || m.name || m.id, free: !!m.free,
+      durations: limits.durations, aspects: limits.aspects, sizes: limits.sizes,
+      resolutions, startFrame: limits.startFrame, limits,
+    };
+  };
   return { video: video.map(slim), edit: edit.map(slim) };
 }
 

@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  createClodClient, validateVideoRequest, buildVideoPayload, pickVideoModels,
+  createClodClient, validateVideoRequest, pickVideoModels,
   ClodError, mapError, approxBase64Bytes, MAX_VIDEO_BYTES, DEFAULT_VIDEO_MODEL,
 } from "./clod.mjs";
 
@@ -15,7 +15,7 @@ const pollinations = createPollinationsClient();
 import { checkKeyFormat } from "./keyutil.mjs";
 import { createProviders, PROVIDER_CATALOG, CATALOG_VERIFIED_AT, catalogEntry, serverKeysFromEnv, serverKeysStatus } from "./providers.mjs";
 const providers = createProviders();
-const VERSION = "0.2.2";
+const VERSION = "0.2.3";
 
 // Modo servidor opcional (desligado por padrão): rodízio em memória das
 // chaves de ambiente, com cooldown por chave. Nunca expõe as chaves.
@@ -84,6 +84,21 @@ function keyOf(req, body, provider = "clod") {
 }
 
 let modelsCache = { at: 0, data: null };
+async function getModels() {
+  if (!modelsCache.data || Date.now() - modelsCache.at > 10 * 60_000) {
+    const catalog = await clod.listModels();
+    modelsCache = { at: Date.now(), data: pickVideoModels(catalog) };
+  }
+  return modelsCache.data;
+}
+// Limits do modelo escolhido (catálogo ao vivo) para montar o payload
+// dentro do que ele aceita; sem catálogo, o padrão usa os limits conhecidos.
+async function modelInfoFor(id) {
+  try {
+    const { video } = await getModels();
+    return video.find((m) => m.id === (id || DEFAULT_VIDEO_MODEL)) || null;
+  } catch { return null; }
+}
 
 async function handleApi(req, res, url) {
   const ip = req.socket.remoteAddress || "?";
@@ -97,11 +112,9 @@ async function handleApi(req, res, url) {
       serverKeys: serverKeysStatus() });
 
   if (path === "/api/models" && req.method === "GET") {
-    if (!modelsCache.data || Date.now() - modelsCache.at > 10 * 60_000) {
-      const catalog = await clod.listModels();
-      modelsCache = { at: Date.now(), data: pickVideoModels(catalog) };
-    }
-    return sendJson(res, 200, { ...modelsCache.data, defaultModel: DEFAULT_VIDEO_MODEL });
+    // Cada modelo vem com limits (durations/sizes/aspects/resolutions)
+    // para a tela restringir formato, qualidade e duração ao aceito.
+    return sendJson(res, 200, { ...(await getModels()), defaultModel: DEFAULT_VIDEO_MODEL });
   }
 
   if (path === "/api/key/test" && req.method === "POST") {
@@ -138,7 +151,8 @@ async function handleApi(req, res, url) {
       const job = await client.createVideo(key, {
         model: provider === "clod" ? body.model : entry.defaultModel,
         prompt: v.prompt, seconds: v.seconds, aspect: v.aspect,
-        resolution: body.resolution, image: body.image,
+        resolution: body.resolution, image: body.image, size: body.size,
+        modelInfo: provider === "clod" ? await modelInfoFor(body.model) : null,
       }, body.idempotencyKey);
       return sendJson(res, 202, { ...job, provider, model: job.model || (provider === "clod" ? body.model : entry.defaultModel) });
     } catch (e) {
@@ -171,11 +185,11 @@ async function handleApi(req, res, url) {
     const key = keyOf(req, body);
     const v = validateVideoRequest(body);
     if (!v.ok) throw new ClodError(400, "invalid_value", v.errors[0]);
-    const payload = buildVideoPayload({
+    const job = await clod.createVideoSafe(key, {
       model: body.model, prompt: v.prompt, seconds: v.seconds,
-      aspect: v.aspect, resolution: body.resolution, image: body.image,
-    });
-    const job = await clod.createVideo(key, payload, body.idempotencyKey);
+      aspect: v.aspect, resolution: body.resolution, image: body.image, size: body.size,
+      modelInfo: await modelInfoFor(body.model),
+    }, body.idempotencyKey);
     return sendJson(res, 202, job);
   }
 
