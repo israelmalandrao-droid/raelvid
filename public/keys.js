@@ -24,7 +24,8 @@
     if (!key) return { ok: false, key, code: "missing_key", message: "Cole a chave primeiro." };
     if (/[•·*…]|\.\.\./.test(key) || /\s/.test(key) || key.length < 10)
       return { ok: false, key, code: "key_masked", message: KEY_FORMAT_MESSAGE };
-    if (key.length > 300) return { ok: false, key, code: "key_too_long",
+    // Chaves JWT (CLōD, eyJ... três partes) têm centenas de caracteres.
+    if (key.length > 2000) return { ok: false, key, code: "key_too_long",
       message: "Isso que você colou é longo demais para ser uma chave. Copie só a chave, sem o resto da página." };
     return { ok: true, key };
   }
