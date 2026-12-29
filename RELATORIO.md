@@ -68,3 +68,10 @@ Relato do Israel: criou a chave CLōD, colou no site e foi recusada. Causas prov
 - **Gerenciador**: cartão CLōD com link direto https://app.clod.io/user/api-keys e instruções curtas (preset API/Full, sem budget zero, copiar na hora); botão "Pegar chave grátis" da CLōD aponta para o link direto.
 - Verificação: `npm test` **34/34** (normalização Bearer/aspas/espaços, mascarada, teste autenticado com fakes, cada código, chave limpa nos outros provedores + testes anteriores). Geração real continua dependendo da chave dele.
 - Arquivos alterados/novos: novos `src/keyutil.mjs`, `test/keyfix.test.mjs`; alterados `package.json` (0.2.1), `src/server.mjs`, `src/clod.mjs`, `src/providers.mjs`, `src/agnes.mjs`, `src/magichour.mjs`, `src/pollinations.mjs`, `public/app.js`, `public/keys.js`, `test/manager.test.mjs`, `README.md`, `RELATORIO.md`. Zip regenerado.
+
+## v0.2.2 — correção urgente: chave JWT longa da CLōD (2026-12-29, não publicada)
+Print do Israel na v0.2.1: "Isso que você colou é longo demais para ser uma chave." Causa: a chave real da CLōD é um JWT longo (começa com `eyJ`, três partes, centenas de caracteres) e a validação da v0.2.1 tinha teto de 300 caracteres.
+- Limite máximo aceito aumentado para **2.000 caracteres** em `src/keyutil.mjs` (constante `MAX_KEY_LENGTH`) e no espelho `public/keys.js`. Demais proteções mantidas: chave mascarada (•••/…), espaço interno e curta demais continuam recusadas com o mesmo aviso acionável; acima de 2.000 continua `key_too_long`.
+- Teste novo com JWT fictício longo no formato `eyJ...` de três partes (>300 e ≤2.000 chars), aceito no servidor e na tela (inclusive colado com `Bearer`/aspas), sem usar nenhuma chave real.
+- Verificação: `npm test` **35/35**.
+- Arquivos alterados: `package.json` (0.2.2), `src/server.mjs` (VERSION 0.2.2), `src/keyutil.mjs`, `public/keys.js`, `test/keyfix.test.mjs`, `README.md`, `RELATORIO.md`. Zip regenerado. Não publicada.

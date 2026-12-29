@@ -33,7 +33,7 @@ O servidor roda o rodízio entre elas com pausa em limite. **Não ligue num site
 ## Rodar local
 ```bash
 npm start        # http://localhost:3000
-npm test         # 34 testes com provedores fake
+npm test         # 35 testes com provedores fake
 ```
 
 ## Publicar (Render free)
@@ -45,7 +45,7 @@ npm test         # 34 testes com provedores fake
 - `src/clod.mjs` — cliente CLōD (vídeo assíncrono, foto→vídeo via campo `image`, edição via `/video-edits`, chat).
 - `src/pollinations.mjs` — cliente Pollinations (`GET /video/{prompt}`, teste via `/account/balance`).
 - `src/agnes.mjs` / `src/magichour.mjs` — clientes Agnes (job assíncrono) e Magic Hour (créditos, teste via `/v1/account`).
-- `src/keyutil.mjs` — normalização da chave colada (espaços/aspas/Bearer) e detecção de chave mascarada/incompleta.
+- `src/keyutil.mjs` — normalização da chave colada (espaços/aspas/Bearer) e detecção de chave mascarada/incompleta. Aceita chaves JWT longas (CLōD, formato `eyJ...` com três partes) até 2.000 caracteres.
 - `src/providers.mjs` — camada única de provedores + catálogo oficial + modo servidor opcional. Provedor novo entra aqui sem reconstruir o resto.
 - `public/` — telas (Criar/chat, Meus vídeos, Editar, Gerenciador de APIs, Ajuda), editor local e rotação inteligente de chaves.
 - `test/` — testes com fakes. `docs/` — screenshots mobile.
