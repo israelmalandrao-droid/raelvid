@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>RAELVID — vídeos com IA</title>
+<meta name="description" content="RAELVID: gere vídeos de até 20 segundos por texto ou foto, edite vídeos e baixe. Grátis, sem cartão.">
+<link rel="stylesheet" href="/styles.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎬</text></svg>">
+</head>
+<body>
+<header class="topo">
+  <div class="logo">🎬 RAELVID</div>
+  <div class="topo-sub">vídeos com IA · grátis</div>
+  <button id="btnChaveTopo" class="chip-chave" type="button">🔑 Chaves</button>
+</header>
+
+<main>
+  <!-- CRIAR / CHAT -->
+  <section id="tela-criar" class="tela ativa">
+    <div id="conversa" class="conversa" aria-live="polite"></div>
+
+    <div class="painel-gerador">
+      <div class="linha-modos" role="tablist" aria-label="Modo">
+        <button type="button" class="modo ativo" data-modo="texto">✍️ Texto → Vídeo</button>
+        <button type="button" class="modo" data-modo="foto">🖼️ Foto → Vídeo</button>
+      </div>
+
+      <div id="caixaFoto" class="caixa-foto escondido">
+        <label class="btn-arquivo" for="inputFoto">📷 Escolher foto</label>
+        <input id="inputFoto" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+        <img id="previaFoto" alt="Foto escolhida" class="previa-foto escondido">
+        <button id="btnRemoverFoto" type="button" class="btn-mini escondido">Remover foto</button>
+        <p class="dica">A foto vira o primeiro quadro e a IA anima ela.</p>
+      </div>
+
+      <div class="linha-opcoes">
+        <label>Duração
+          <select id="selDuracao">
+            <option value="5">5s</option><option value="10" selected>10s</option>
+            <option value="15">15s</option><option value="20">20s</option>
+          </select>
+        </label>
+        <label>Formato
+          <select id="selFormato">
+            <option value="9:16" selected>9:16 celular</option>
+            <option value="16:9">16:9 TV</option>
+            <option value="1:1">1:1 quadrado</option>
+          </select>
+        </label>
+        <label>Qualidade
+          <select id="selQualidade">
+            <option value="">Automática</option><option value="480p">480p rápida</option>
+            <option value="720p" selected>720p</option><option value="1080p">1080p</option>
+          </select>
+        </label>
+      </div>
+      <label class="linha-modelo">Modelo de vídeo
+        <select id="selModelo"><option value="clod/wan2p2-ti2v-5b">Wan 2.2 (padrão)</option></select>
+      </label>
+      <p class="dica" id="avisoDuracao">Grátis: 3 vídeos por dia, sem cartão. Vídeo longo pode sair em partes e a RAELVID junta pra você — cada parte conta no limite do dia.</p>
+    </div>
+
+    <form id="formChat" class="composer">
+      <textarea id="campoTexto" rows="2" placeholder="Descreva o vídeo… ex.: um cachorro correndo na praia ao pôr do sol, câmera lenta"></textarea>
+      <div class="composer-botoes">
+        <button type="button" id="btnConversar" class="btn-secundario">💬 Conversar / melhorar ideia</button>
+        <button type="submit" id="btnGerar" class="btn-principal">🎬 Gerar vídeo</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- MEUS VÍDEOS -->
+  <section id="tela-videos" class="tela">
+    <h2>Meus vídeos</h2>
+    <p class="dica">Ficam salvos neste aparelho. O link de baixar vale por 24 horas — baixe logo que ficar pronto.</p>
+    <div id="galeria" class="galeria"></div>
+  </section>
+
+  <!-- EDITAR -->
+  <section id="tela-editar" class="tela">
+    <h2>Editar vídeo</h2>
+    <label class="btn-arquivo" for="inputVideo">📹 Escolher vídeo do aparelho</label>
+    <input id="inputVideo" type="file" accept="video/mp4,video/webm,video/quicktime" hidden>
+    <video id="previaVideo" class="previa-video escondido" controls playsinline></video>
+
+    <div id="editorLocal" class="escondido">
+      <h3>Edição no aparelho (grátis, sem limite)</h3>
+      <label>Cortar do segundo <input id="corteInicio" type="number" min="0" step="0.5" value="0"> até
+        <input id="corteFim" type="number" min="0" step="0.5" value="0"> (0 = até o fim)</label>
+      <label>Formato
+        <select id="edFormato"><option value="9:16">9:16 celular</option><option value="16:9">16:9 TV</option><option value="1:1">1:1 quadrado</option><option value="original">Original</option></select>
+      </label>
+      <label>Texto na tela <input id="edTexto" type="text" placeholder="Ex.: RAELVID 🎬" maxlength="60"></label>
+      <label>Filtro
+        <select id="edFiltro"><option value="none">Nenhum</option><option value="grayscale(1)">Preto e branco</option><option value="sepia(.7)">Sépia</option><option value="saturate(1.6)">Cores vivas</option><option value="contrast(1.2) brightness(1.05)">Contraste</option></select>
+      </label>
+      <button id="btnExportar" type="button" class="btn-principal">⬇️ Exportar vídeo editado</button>
+      <p class="dica" id="edStatus">A exportação acontece no seu navegador, em tempo real (um vídeo de 10s leva ~10s). Sai em WebM, ou MP4 se o seu navegador suportar.</p>
+      <div id="edResultado"></div>
+
+      <h3>Editar com IA (usa o limite do dia)</h3>
+      <label>Modelo de edição <select id="selModeloEdicao"><option value="">Carregando…</option></select></label>
+      <textarea id="edPromptIA" rows="2" placeholder="O que mudar? Ex.: deixar a cena de noite, com chuva"></textarea>
+      <button id="btnEditarIA" type="button" class="btn-secundario">🤖 Editar com IA</button>
+      <div id="edIaResultado"></div>
+    </div>
+  </section>
+
+  <!-- CHAVES -->
+  <section id="tela-chave" class="tela">
+    <h2>🔑 Minhas chaves</h2>
+    <p>Cadastre <strong>várias chaves grátis</strong>: quando o limite de uma acabar, a RAELVID passa pra próxima sozinha, sem você pedir de novo.</p>
+    <div id="listaChaves"></div>
+
+    <h3>Adicionar chave</h3>
+    <label>Provedor
+      <select id="novaProvedor">
+        <option value="clod">CLōD — 3 vídeos grátis/dia (app.clod.io)</option>
+        <option value="pollinations">Pollinations — créditos Quest (enter.pollinations.ai)</option>
+      </select>
+    </label>
+    <p class="dica" id="dicaProvedor"></p>
+    <label>Apelido <input id="novaApelido" type="text" placeholder="Ex.: chave 1, conta do Google…" maxlength="40"></label>
+    <label>Chave <input id="novaChave" type="password" autocomplete="off" placeholder="Cole a chave aqui"></label>
+    <button id="btnAdicionarChave" type="button" class="btn-principal">Adicionar e testar</button>
+    <p id="statusChave" class="dica" aria-live="polite"></p>
+    <p class="dica">As chaves ficam salvas <strong>só neste aparelho</strong> (navegador), nunca no servidor da RAELVID, e depois de salvas só aparecem os últimos caracteres. Nunca mande sua chave pra ninguém no chat. A ordem da lista é a ordem de uso — use ↑ ↓ pra mudar a prioridade.</p>
+  </section>
+
+  <!-- AJUDA -->
+  <section id="tela-ajuda" class="tela">
+    <h2>Ajuda</h2>
+    <h3>Como faço um vídeo?</h3>
+    <p>Na aba Criar, escreva o comando, escolha duração e formato e toque em <strong>Gerar vídeo</strong>. O vídeo aparece na conversa com botão de baixar.</p>
+    <h3>Como animo uma foto?</h3>
+    <p>Toque em <strong>Foto → Vídeo</strong>, escolha a foto, descreva o movimento e gere.</p>
+    <h3>Por que meu vídeo de 20s saiu em partes?</h3>
+    <p>Alguns modelos gratuitos fazem clipes curtos. A RAELVID gera as partes e junta num vídeo só. Cada parte conta nos 3 vídeos grátis do dia.</p>
+    <h3>É grátis mesmo?</h3>
+    <p>Sim: 3 vídeos por dia sem cartão, com a sua chave gratuita da CLōD. A edição no aparelho é ilimitada.</p>
+    <h3>O site demorou pra abrir</h3>
+    <p>A hospedagem gratuita dorme quando ninguém usa; a primeira abertura pode levar até ~1 minuto.</p>
+  </section>
+</main>
+
+<nav class="nav-inferior">
+  <button type="button" data-tela="criar" class="ativo">🎬<span>Criar</span></button>
+  <button type="button" data-tela="videos">📁<span>Meus vídeos</span></button>
+  <button type="button" data-tela="editar">✂️<span>Editar</span></button>
+  <button type="button" data-tela="chave">🔑<span>Chaves</span></button>
+  <button type="button" data-tela="ajuda">❓<span>Ajuda</span></button>
+</nav>
+
+<script src="/editor.js"></script>
+<script src="/keys.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
