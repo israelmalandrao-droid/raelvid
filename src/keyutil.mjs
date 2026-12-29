@@ -14,6 +14,10 @@ export function normalizeKey(raw) {
   return s;
 }
 
+// Chaves JWT (ex.: CLōD, formato eyJ... com três partes) têm centenas de
+// caracteres; o teto é generoso e só barra colagem da página inteira.
+export const MAX_KEY_LENGTH = 2000;
+
 export const KEY_FORMAT_MESSAGE =
   "Parece que você copiou a chave escondida ou incompleta (com ••• ou faltando um pedaço). " +
   "Gere outra chave no painel do provedor e copie na hora em que ela aparece inteira na tela — depois ela fica escondida e não dá para copiar de novo.";
@@ -28,7 +32,7 @@ export function checkKeyFormat(raw) {
     return { ok: false, key, code: "key_masked", message: KEY_FORMAT_MESSAGE };
   if (key.length < 10)
     return { ok: false, key, code: "key_too_short", message: KEY_FORMAT_MESSAGE };
-  if (key.length > 300)
+  if (key.length > MAX_KEY_LENGTH)
     return { ok: false, key, code: "key_too_long", message: "Isso que você colou é longo demais para ser uma chave. Copie só a chave, sem o resto da página." };
   return { ok: true, key };
 }

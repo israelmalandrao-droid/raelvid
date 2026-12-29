@@ -15,7 +15,7 @@ const pollinations = createPollinationsClient();
 import { checkKeyFormat } from "./keyutil.mjs";
 import { createProviders, PROVIDER_CATALOG, CATALOG_VERIFIED_AT, catalogEntry, serverKeysFromEnv, serverKeysStatus } from "./providers.mjs";
 const providers = createProviders();
-const VERSION = "0.2.1";
+const VERSION = "0.2.2";
 
 // Modo servidor opcional (desligado por padrão): rodízio em memória das
 // chaves de ambiente, com cooldown por chave. Nunca expõe as chaves.
