@@ -39,7 +39,10 @@ export function createPollinationsClient(fetchFn = fetch) {
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         const code = data?.error?.code || (res.status === 402 ? "insufficient_quota" : "");
-        throw new ClodError(res.status, code, mapError(res.status, code));
+        const e = new ClodError(res.status, code, mapError(res.status, code));
+        const ra = res.headers?.get?.("retry-after");
+        if (ra) e.retryAfter = Number(ra) || null;
+        throw e;
       }
       return res;
     },

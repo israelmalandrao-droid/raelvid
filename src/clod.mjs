@@ -109,7 +109,12 @@ async function call(fetchFn, path, { key, method = "GET", body, headers = {} } =
 async function callJson(fetchFn, path, opts) {
   const res = await call(fetchFn, path, opts);
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ClodError(res.status, data?.error?.code, mapError(res.status, data?.error?.code));
+  if (!res.ok) {
+    const e = new ClodError(res.status, data?.error?.code, mapError(res.status, data?.error?.code));
+    const ra = res.headers?.get?.("retry-after");
+    if (ra) e.retryAfter = Number(ra) || null;
+    throw e;
+  }
   return data;
 }
 

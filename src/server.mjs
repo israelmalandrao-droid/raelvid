@@ -12,7 +12,28 @@ const PORT = Number(process.env.PORT || 3000);
 const clod = createClodClient();
 import { createPollinationsClient } from "./pollinations.mjs";
 const pollinations = createPollinationsClient();
-const VERSION = "0.1.0";
+import { createProviders, PROVIDER_CATALOG, CATALOG_VERIFIED_AT, catalogEntry, serverKeysFromEnv, serverKeysStatus } from "./providers.mjs";
+const providers = createProviders();
+const VERSION = "0.2.0";
+
+// Modo servidor opcional (desligado por padrão): rodízio em memória das
+// chaves de ambiente, com cooldown por chave. Nunca expõe as chaves.
+const serverKeyState = new Map(); // provedor -> [{key, cooldownAte}]
+function pickServerKey(provider) {
+  const { enabled, keys } = serverKeysFromEnv();
+  if (!enabled || !keys[provider]?.length) return null;
+  if (!serverKeyState.has(provider))
+    serverKeyState.set(provider, keys[provider].map((key) => ({ key, cooldownAte: 0 })));
+  const list = serverKeyState.get(provider);
+  const now = Date.now();
+  const entry = list.find((e) => now >= e.cooldownAte);
+  return entry ? entry.key : null;
+}
+function coolServerKey(provider, key, ms) {
+  const list = serverKeyState.get(provider) || [];
+  const entry = list.find((e) => e.key === key);
+  if (entry) entry.cooldownAte = Date.now() + ms;
+}
 
 const MIME = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon" };
 
@@ -45,11 +66,19 @@ async function readJson(req, limit = 12 * 1024 * 1024) {
   catch { throw new ClodError(400, "invalid_value", "Pedido inválido. Tente de novo."); }
 }
 
-function keyOf(req, body) {
+function keyOf(req, body, provider = "clod") {
   const key = String(req.headers["x-raelvid-key"] || body?.key || "").trim();
-  if (!key) throw new ClodError(401, "missing_key", "Cole sua chave grátis na tela “Chave grátis” para gerar vídeos.");
-  if (key.length > 300) throw new ClodError(401, "invalid_api_key");
-  return key;
+  if (key) {
+    if (key.length > 300) throw new ClodError(401, "invalid_api_key");
+    return key;
+  }
+  // Sem chave do aparelho: só usa chave do servidor se o modo estiver ligado
+  // nas variáveis de ambiente E o pedido pedir explicitamente.
+  if (req.headers["x-raelvid-server-key"] === "1") {
+    const serverKey = pickServerKey(provider);
+    if (serverKey) return serverKey;
+  }
+  throw new ClodError(401, "missing_key", "Cole sua chave grátis no Gerenciador de APIs para gerar vídeos.");
 }
 
 let modelsCache = { at: 0, data: null };
@@ -60,6 +89,10 @@ async function handleApi(req, res, url) {
   const path = url.pathname;
 
   if (path === "/api/health") return sendJson(res, 200, { ok: true, app: "RAELVID", version: VERSION });
+
+  if (path === "/api/providers" && req.method === "GET")
+    return sendJson(res, 200, { verifiedAt: CATALOG_VERIFIED_AT, providers: PROVIDER_CATALOG,
+      serverKeys: serverKeysStatus() });
 
   if (path === "/api/models" && req.method === "GET") {
     if (!modelsCache.data || Date.now() - modelsCache.at > 10 * 60_000) {
@@ -73,7 +106,54 @@ async function handleApi(req, res, url) {
     const body = await readJson(req, 10_000);
     const key = keyOf(req, body);
     const provider = body.provider || req.headers["x-raelvid-provider"] || "clod";
-    return sendJson(res, 200, provider === "pollinations" ? await pollinations.testKey(key) : await clod.testKey(key));
+    const client = providers[provider];
+    if (!client) throw new ClodError(400, "invalid_value", "Provedor desconhecido.");
+    return sendJson(res, 200, { provider, ...(await client.testKey(key)) });
+  }
+
+  if (path === "/api/provider/models" && req.method === "GET") {
+    const provider = url.searchParams.get("provider") || "clod";
+    const client = providers[provider];
+    if (!client) throw new ClodError(400, "invalid_value", "Provedor desconhecido.");
+    const key = keyOf(req, {}, provider);
+    return sendJson(res, 200, { provider, models: await client.listModels(key) });
+  }
+
+  // Geração unificada (camada única de provedores): cria job assíncrono.
+  if (path === "/api/jobs" && req.method === "POST") {
+    const body = await readJson(req);
+    const provider = body.provider || "clod";
+    const entry = catalogEntry(provider);
+    const client = providers[provider];
+    if (!entry || !client?.createVideo)
+      throw new ClodError(400, "model_not_supported", "Esse provedor não gera vídeo por aqui.");
+    const key = keyOf(req, body, provider);
+    const v = validateVideoRequest(body);
+    if (!v.ok) throw new ClodError(400, "invalid_value", v.errors[0]);
+    if (body.image && !entry.capabilities.imageToVideo)
+      throw new ClodError(400, "model_not_supported", `Foto→vídeo não funciona nas chaves ${entry.name} aqui. Use uma chave CLōD.`);
+    try {
+      const job = await client.createVideo(key, {
+        model: provider === "clod" ? body.model : entry.defaultModel,
+        prompt: v.prompt, seconds: v.seconds, aspect: v.aspect,
+        resolution: body.resolution, image: body.image,
+      }, body.idempotencyKey);
+      return sendJson(res, 202, { ...job, provider, model: job.model || (provider === "clod" ? body.model : entry.defaultModel) });
+    } catch (e) {
+      if (req.headers["x-raelvid-server-key"] === "1" && (e.status === 429 || e.status === 402))
+        coolServerKey(provider, key, (e.retryAfter || 3600) * 1000);
+      throw e;
+    }
+  }
+
+  const jobMatch = path.match(/^\/api\/jobs\/([a-z]+)\/([^/]+)$/);
+  if (jobMatch && req.method === "GET") {
+    const [, provider, id] = jobMatch;
+    const client = providers[provider];
+    if (!client?.getVideo) throw new ClodError(400, "invalid_value", "Provedor desconhecido.");
+    const key = keyOf(req, {}, provider);
+    const job = await client.getVideo(key, decodeURIComponent(id));
+    return sendJson(res, 200, { ...job, provider });
   }
 
   if (path === "/api/chat" && req.method === "POST") {
@@ -175,7 +255,8 @@ const server = createServer(async (req, res) => {
     if (url.pathname.startsWith("/api/")) await handleApi(req, res, url);
     else await serveStatic(res, url);
   } catch (e) {
-    if (e instanceof ClodError) sendJson(res, e.status || 502, { error: e.message, code: e.code });
+    if (e instanceof ClodError) sendJson(res, e.status || 502,
+      { error: e.message, code: e.code, ...(e.retryAfter ? { retryAfter: e.retryAfter } : {}) });
     else { console.error("erro interno", e?.message); sendJson(res, 500, { error: "Erro no servidor. Tente de novo." }); }
   }
 });
