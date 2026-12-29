@@ -4,6 +4,7 @@ Gerador de vídeos com IA, gratuito e sem cartão, feito para celular. Roda como
 
 ## O que faz
 - **Texto → Vídeo** e **Foto → Vídeo** (a foto vira o primeiro quadro e a IA anima), até **20 segundos** (5/10/15/20s). Se o modelo gratuito fizer clipes curtos, gera em partes e junta num vídeo só.
+- **Formato guiado pelo modelo (v0.2.3)**: a tela só oferece formato/qualidade que o modelo escolhido aceita (limits do catálogo ao vivo) e avisa quando ajusta sozinha. O modelo padrão (Wan 2.2) só faz **16:9 em 1280x704, clipes de até 5s** — vídeo de 10s sai em 2 partes de 5s juntadas. Modelos com 9:16 (ex.: LTX 2.5) liberam o formato celular. O padrão continua o Wan porque o catálogo não confirma outro modelo elegível ao free diário; trocar poderia queimar saldo.
 - **Caixa de diálogo acoplada**: conversa com a IA para melhorar a ideia antes de gerar; o vídeo aparece na conversa com player e botão de baixar.
 - **Editar vídeo**: edição local no aparelho (cortar, formato 9:16/16:9/1:1, texto na tela, filtro, exportar WebM/MP4) sem limite; e edição por IA quando há modelo de edição disponível na chave.
 - **Gerenciador de APIs inteligente**: catálogo de provedores gratuitos confirmados em documentação oficial (CLōD, Agnes AI, Magic Hour, Pollinations) com limites, modelos e botão "Pegar chave grátis". Cadastre várias chaves, teste a conexão sem gastar vídeo, ative/desative/substitua/remova, mude a prioridade e veja estado, vídeos de hoje e uso recente. A rotação é automática: limite acabou ou provedor caiu, ela passa pra próxima chave sozinha (respeitando Retry-After e com pausa temporária em erro do provedor), sem duplicar geração.
@@ -33,7 +34,7 @@ O servidor roda o rodízio entre elas com pausa em limite. **Não ligue num site
 ## Rodar local
 ```bash
 npm start        # http://localhost:3000
-npm test         # 35 testes com provedores fake
+npm test         # 42 testes com provedores fake
 ```
 
 ## Publicar (Render free)
@@ -42,7 +43,8 @@ npm test         # 35 testes com provedores fake
 
 ## Estrutura
 - `src/server.mjs` — servidor Node sem dependências; serve o site e repassa pedidos aos provedores (chave só em memória, upstream fixo, anti-SSRF, rate limit).
-- `src/clod.mjs` — cliente CLōD (vídeo assíncrono, foto→vídeo via campo `image`, edição via `/video-edits`, chat).
+- `src/clod.mjs` — cliente CLōD (vídeo assíncrono, foto→vídeo via campo `image`, edição via `/video-edits`, chat) + payload montado pelos limits do modelo (`size` válido, sem `aspect_ratio`/`resolution` genéricos) e retry seguro único em `invalid_aspect_ratio`/`invalid_resolution`.
+- `public/modelos.js` — lógica pura da tela que restringe/ajusta formato, qualidade e partes de duração aos limits do modelo, com aviso em pt-BR.
 - `src/pollinations.mjs` — cliente Pollinations (`GET /video/{prompt}`, teste via `/account/balance`).
 - `src/agnes.mjs` / `src/magichour.mjs` — clientes Agnes (job assíncrono) e Magic Hour (créditos, teste via `/v1/account`).
 - `src/keyutil.mjs` — normalização da chave colada (espaços/aspas/Bearer) e detecção de chave mascarada/incompleta. Aceita chaves JWT longas (CLōD, formato `eyJ...` com três partes) até 2.000 caracteres.
