@@ -1,0 +1,178 @@
+// Cliente da CLōD (https://api.clod.io/v1) — lógica pura + fetch injetável para testes.
+// A chave do usuário só passa por aqui em memória: nunca é salva nem registrada em log.
+
+export const CLOD_BASE = "https://api.clod.io/v1";
+
+// Modelos de texto marcados como gratuitos no catálogo público (2026-12-29).
+export const FREE_CHAT_MODELS = ["clod/gemma-4-31b-it"];
+
+// Modelo de vídeo padrão: texto→vídeo e foto→vídeo, 720p (exemplo da documentação oficial).
+export const DEFAULT_VIDEO_MODEL = "clod/wan2p2-ti2v-5b";
+
+export const DURATIONS = [5, 10, 15, 20];
+export const ASPECTS = ["9:16", "16:9", "1:1"];
+export const MAX_PROMPT = 4000; // limite documentado para vídeo
+export const MAX_IMAGE_BYTES = 6 * 1024 * 1024;
+export const MAX_VIDEO_BYTES = 8 * 1024 * 1024;
+
+export function planChunks(seconds, maxPerClip = 5) {
+  const total = Math.max(1, Math.min(20, Math.round(Number(seconds) || 5)));
+  const chunks = [];
+  let rest = total;
+  while (rest > 0) {
+    const part = Math.min(maxPerClip, rest);
+    chunks.push(part);
+    rest -= part;
+  }
+  return chunks;
+}
+
+export function validateVideoRequest(body = {}) {
+  const errors = [];
+  const prompt = String(body.prompt || "").trim();
+  if (!prompt) errors.push("Escreva o comando do vídeo.");
+  if (prompt.length > MAX_PROMPT) errors.push("O comando ficou longo demais (máximo 4.000 letras).");
+  const seconds = Number(body.seconds || 5);
+  if (!DURATIONS.includes(seconds)) errors.push("A duração precisa ser 5, 10, 15 ou 20 segundos.");
+  const aspect = body.aspect_ratio || "9:16";
+  if (!ASPECTS.includes(aspect)) errors.push("Formato inválido. Use 9:16, 16:9 ou 1:1.");
+  if (body.image) {
+    if (!/^data:image\/(png|jpe?g|webp);base64,/.test(body.image)) {
+      errors.push("A foto precisa ser PNG, JPG ou WebP.");
+    } else if (approxBase64Bytes(body.image) > MAX_IMAGE_BYTES) {
+      errors.push("A foto é grande demais (máximo 6 MB).");
+    }
+  }
+  return { ok: errors.length === 0, errors, prompt, seconds, aspect };
+}
+
+export function approxBase64Bytes(dataUri) {
+  const b64 = String(dataUri).split(",")[1] || "";
+  return Math.floor((b64.length * 3) / 4);
+}
+
+export function buildVideoPayload({ model, prompt, seconds, aspect, resolution, image }) {
+  const payload = { model: model || DEFAULT_VIDEO_MODEL, prompt, seconds };
+  if (aspect) payload.aspect_ratio = aspect;
+  if (resolution) payload.resolution = resolution;
+  if (image) payload.image = image; // foto→vídeo: campo oficial "image" (URL ou data URI)
+  return payload;
+}
+
+export function mapError(status, code) {
+  if (status === 401 || code === "invalid_api_key")
+    return "Sua chave não foi aceita. Confira se copiou a chave inteira na tela “Chave grátis”.";
+  if (code === "free_requests_exhausted" || status === 429)
+    return "Você usou os vídeos grátis de hoje. O limite renova à meia-noite (UTC) — tente amanhã ou use créditos na CLōD.";
+  if (code === "human_check_required")
+    return "A CLōD pede uma confirmação rápida na sua conta antes do primeiro uso grátis. Abra app.clod.io, confirme e tente de novo.";
+  if (code === "free_allowance_unavailable" || code === "insufficient_quota" || code === "budget_exceeded" || status === 402)
+    return "O plano gratuito não liberou essa geração agora (sem saldo/cota). Tente outro modelo ou aguarde o dia seguinte.";
+  if (code === "model_at_capacity" || status === 503)
+    return "Esse modelo está ocupado agora. Nada foi cobrado do seu limite — tente de novo em alguns minutos ou troque o modelo.";
+  if (code === "model_not_found" || code === "model_not_allowed" || code === "model_not_supported")
+    return "Esse modelo não está disponível para a sua chave. Escolha outro modelo na lista.";
+  if (code === "prompt_too_long") return "O comando ficou longo demais. Encurte um pouco e tente de novo.";
+  if (code === "invalid_aspect_ratio") return "Esse modelo não aceita esse formato. Troque o formato (9:16, 16:9 ou 1:1).";
+  if (code === "invalid_resolution") return "Esse modelo não aceita essa qualidade. Troque a qualidade e tente de novo.";
+  if (status === 413 || code === "request_too_large") return "O arquivo é grande demais para enviar.";
+  if (status === 0) return "Sem internet ou o serviço não respondeu. Seu comando continua aqui — tente de novo.";
+  return "Algo deu errado na geração. Seu comando continua aqui — tente de novo.";
+}
+
+export class ClodError extends Error {
+  constructor(status, code, message) {
+    super(message || mapError(status, code));
+    this.status = status;
+    this.code = code || "";
+  }
+}
+
+async function call(fetchFn, path, { key, method = "GET", body, headers = {} } = {}) {
+  let res;
+  try {
+    res = await fetchFn(`${CLOD_BASE}${path}`, {
+      method,
+      headers: {
+        ...(key ? { Authorization: `Bearer ${key}` } : {}),
+        ...(body ? { "Content-Type": "application/json" } : {}),
+        ...headers,
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw new ClodError(0, "network");
+  }
+  return res;
+}
+
+async function callJson(fetchFn, path, opts) {
+  const res = await call(fetchFn, path, opts);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ClodError(res.status, data?.error?.code, mapError(res.status, data?.error?.code));
+  return data;
+}
+
+export function createClodClient(fetchFn = fetch) {
+  return {
+    listModels: (key) => callJson(fetchFn, "/models", { key }),
+    testKey: async (key) => {
+      const data = await callJson(fetchFn, "/models", { key });
+      return { ok: true, models: Array.isArray(data?.data) ? data.data.length : 0 };
+    },
+    chat: async (key, messages, models = FREE_CHAT_MODELS) => {
+      let lastErr;
+      for (const model of models) {
+        try {
+          const data = await callJson(fetchFn, "/chat/completions", {
+            key, method: "POST",
+            body: { model, messages, max_tokens: 700 },
+          });
+          const text = data?.choices?.[0]?.message?.content || "";
+          if (text) return { text, model };
+        } catch (e) { lastErr = e; if (e.status === 401) throw e; }
+      }
+      throw lastErr || new ClodError(503, "model_at_capacity");
+    },
+    createVideo: (key, payload, idempotencyKey) =>
+      callJson(fetchFn, "/videos", {
+        key, method: "POST", body: payload,
+        headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {},
+      }),
+    getVideo: (key, id) => callJson(fetchFn, `/videos/${encodeURIComponent(id)}`, { key }),
+    cancelVideo: (key, id) => callJson(fetchFn, `/videos/${encodeURIComponent(id)}/cancel`, { key, method: "POST", body: {} }),
+    createVideoEdit: (key, payload, idempotencyKey) =>
+      callJson(fetchFn, "/video-edits", {
+        key, method: "POST", body: payload,
+        headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {},
+      }),
+    videoContent: (key, id) => call(fetchFn, `/videos/${encodeURIComponent(id)}/content`, { key }),
+    estimate: (key, model, seconds) =>
+      callJson(fetchFn, `/videos/estimate?model=${encodeURIComponent(model)}&seconds=${seconds}`, { key }),
+  };
+}
+
+// Filtra o catálogo para modelos de vídeo (texto→vídeo / foto→vídeo) e de edição.
+// O catálogo ao vivo usa o campo "modality" (video | video_edit | chat | ...).
+export function pickVideoModels(catalog) {
+  const list = Array.isArray(catalog?.data) ? catalog.data : Array.isArray(catalog?.models) ? catalog.models : [];
+  const kindOf = (m) => String(m.modality || m.kind || m.type || (m.types || []).map((t) => t.key).join(" ") || "");
+  const video = list.filter((m) => kindOf(m) === "video" || (/video/.test(kindOf(m)) && !/edit/.test(kindOf(m))));
+  const edit = list.filter((m) => kindOf(m) === "video_edit" || /video_edit|video-edit/.test(kindOf(m)));
+  const slim = (m) => ({
+    id: m.id, name: m.display_name || m.name || m.id, free: !!m.free,
+    durations: (m.limits?.video_durations || []).filter((d) => d > 0),
+    aspects: m.limits?.video_aspect_ratios || [],
+    startFrame: !!(m.limits?.supports_start_frame ?? m.limits?.video_first_frame),
+  });
+  return { video: video.map(slim), edit: edit.map(slim) };
+}
+
+// Classifica o erro para o rodízio de chaves: "quota" (troca de chave), "invalid" (pula e avisa) ou "other".
+export function classifyKeyError(status, code = "") {
+  const quotaCodes = ["free_requests_exhausted", "insufficient_quota", "budget_exceeded",
+    "apikey_budget_exceeded", "project_budget_exceeded", "free_allowance_unavailable"];
+  if (status === 429 || status === 402 || quotaCodes.includes(code)) return "quota";
+  if (status === 401 || code === "invalid_api_key" || code === "insufficient_scope" || code === "ip_not_allowed") return "invalid";
+  return "other";
+}
