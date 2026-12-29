@@ -23,7 +23,7 @@ test("criar job de texto→vídeo usa POST /videos com campos oficiais", async (
   const fetchFn = fakeFetch(() => ({ status: 202, body: { id: "video_1", status: "queued" } }));
   const clod = createClodClient(fetchFn);
   const job = await clod.createVideo("chave-teste", buildVideoPayload({
-    model: "clod/wan2p2-ti2v-5b", prompt: "um barco de papel", seconds: 10, aspect: "9:16", resolution: "720p",
+    model: "clod/wan2p2-ti2v-5b", prompt: "um barco de papel", seconds: 5, aspect: "9:16", resolution: "720p",
   }), "idem-1");
   assert.equal(job.id, "video_1");
   const call = fetchFn.calls[0];
@@ -31,7 +31,9 @@ test("criar job de texto→vídeo usa POST /videos com campos oficiais", async (
   assert.equal(call.opts.headers.Authorization, "Bearer chave-teste");
   assert.equal(call.opts.headers["Idempotency-Key"], "idem-1");
   const body = JSON.parse(call.opts.body);
-  assert.deepEqual(body, { model: "clod/wan2p2-ti2v-5b", prompt: "um barco de papel", seconds: 10, aspect_ratio: "9:16", resolution: "720p" });
+  // v0.2.3: payload pelos limits do Wan (só 16:9/1280x704) — size válido,
+  // sem aspect_ratio/resolution genéricos que o modelo recusa.
+  assert.deepEqual(body, { model: "clod/wan2p2-ti2v-5b", prompt: "um barco de papel", seconds: 5, size: "1280x704" });
 });
 
 test("foto→vídeo manda a foto no campo image (data URI)", async () => {
@@ -90,14 +92,16 @@ test("edição por IA usa POST /video-edits com video+prompt", async () => {
 
 test("catálogo: separa modelos de vídeo e de edição", () => {
   const catalog = { data: [
-    { id: "clod/wan2p2-ti2v-5b", modality: "video", limits: { video_durations: [5, 10], video_aspect_ratios: ["9:16"], supports_start_frame: true } },
+    { id: "clod/wan2p2-ti2v-5b", modality: "video", limits: { video_durations: [1, 2, 3, 4, 5], video_sizes: ["1280x704"], video_aspect_ratios: ["16:9"], supports_start_frame: true } },
     { id: "clod/seedance-2-5-edit", modality: "video_edit" },
     { id: "clod/gemma-4-31b-it", modality: "chat", free: true },
   ] };
   const { video, edit } = pickVideoModels(catalog);
   assert.deepEqual(video.map((m) => m.id), ["clod/wan2p2-ti2v-5b"]);
   assert.deepEqual(edit.map((m) => m.id), ["clod/seedance-2-5-edit"]);
-  assert.deepEqual(video[0].durations, [5, 10]);
+  assert.deepEqual(video[0].durations, [1, 2, 3, 4, 5]);
+  assert.deepEqual(video[0].sizes, ["1280x704"]);
+  assert.deepEqual(video[0].aspects, ["16:9"]);
 });
 
 test("chat usa modelo de texto gratuito e devolve o texto", async () => {
