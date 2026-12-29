@@ -46,7 +46,7 @@ test("camada única: testar conexão de cada provedor sem gerar vídeo", async (
     const r = await providers[id].testKey("chave-fake");
     assert.equal(r.ok, true, id);
   }
-  assert.ok(!calls.some((u) => u.includes("/videos") && !u.includes("models")));
+  assert.ok(!calls.some((u) => u.includes("/videos") && !u.includes("estimate"))); // estimate não gera nem cobra
   const mh = await providers.magichour.testKey("chave-fake");
   assert.equal(mh.credits, 400);
 });
