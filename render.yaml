@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: raelvid
+    runtime: node
+    plan: free
+    buildCommand: echo "sem build"
+    startCommand: node src/server.mjs
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
