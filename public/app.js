@@ -281,7 +281,7 @@ function desenharGaleria() {
 
 /* Gerenciador de APIs */
 const DICAS_PROVEDOR = {
-  clod: 'Pegue em <a href="https://app.clod.io" target="_blank" rel="noopener">app.clod.io</a> → API keys. Grátis, sem cartão: 3 vídeos/dia por conta. Texto→vídeo, foto→vídeo, edição por IA e chat.',
+  clod: 'Pegue no link direto <a href="https://app.clod.io/user/api-keys" target="_blank" rel="noopener">app.clod.io/user/api-keys</a> → Generate Key → preset <strong>API</strong> ou <strong>Full</strong> (não Read-only/Billing) → não coloque budget zero → copie a chave inteira na hora em que ela aparece (depois fica escondida com •••). Grátis, sem cartão: 3 vídeos/dia por conta.',
   agnes: 'Pegue em <a href="https://platform.agnes-ai.com" target="_blank" rel="noopener">platform.agnes-ai.com</a> → API Keys. Vídeo 720P grátis por tempo limitado (4–12s por clipe; junto partes até 20s). Só texto→vídeo aqui.',
   magichour: 'Pegue em <a href="https://magichour.ai" target="_blank" rel="noopener">magichour.ai</a> → Developer Hub → API Keys. Conta grátis sem cartão com créditos no cadastro; 480p, até 10s por clipe. Só texto→vídeo aqui.',
   pollinations: 'Pegue em <a href="https://enter.pollinations.ai" target="_blank" rel="noopener">enter.pollinations.ai</a>. Usa créditos Pollen (missões Quest grátis). Só texto→vídeo.',
@@ -301,7 +301,8 @@ api("/api/providers").then(({ providers, verifiedAt, serverKeys }) => {
       <p class="dica">🎁 ${prov.freeTier}</p>
       <p class="dica">Limites: ${prov.limits}</p>
       <p class="dica">Depois do grátis: ${prov.afterFree}</p>
-      <p class="dica">Modelos: ${prov.models.join("; ")}</p>`;
+      <p class="dica">Modelos: ${prov.models.join("; ")}</p>` +
+      (prov.keyInstructions ? `<p class="dica">🔑 Como criar a chave certa: ${prov.keyInstructions}</p>` : "");
     const botoes = document.createElement("div"); botoes.className = "composer-botoes";
     const pegar = document.createElement("a");
     pegar.className = "btn-baixar"; pegar.textContent = "Pegar chave grátis";
@@ -316,6 +317,9 @@ api("/api/providers").then(({ providers, verifiedAt, serverKeys }) => {
     : "Modo servidor desligado (padrão seguro): nenhuma chave fica no servidor. Ele só existe para uso privado, via variáveis de ambiente — num site público, qualquer visitante usaria a sua cota.";
 }).catch(() => { $("#catalogoInfo").textContent = "Não consegui carregar o catálogo agora (o site pode estar acordando). Recarregue a página."; });
 
+function erroTexto(e) {
+  return e.message + (e.code ? ` (código do provedor: ${e.code})` : "");
+}
 function desenharUso() {
   const box = $("#historicoUso"); if (!box) return;
   let lista = []; try { lista = JSON.parse(localStorage.getItem(LS_USO) || "[]"); } catch {}
@@ -364,21 +368,24 @@ function desenharChaves() {
           if (kind === "invalid") salvarChaves(window.RaelvidKeys.mark(chaves, k.id, "invalida"));
           else if (kind === "quota") salvarChaves(window.RaelvidKeys.mark(chaves, k.id, "esgotada"));
           else if (kind === "unavailable") salvarChaves(window.RaelvidKeys.mark(chaves, k.id, "indisponivel", { cooldownAte: Date.now() + 60_000 }));
-          $("#statusChave").textContent = "❌ " + e.message;
+          $("#statusChave").textContent = "❌ " + erroTexto(e);
         }
       }),
       mk(k.ativa === false ? "Ativar" : "Desativar", () =>
         salvarChaves(chaves.map((x) => x.id === k.id ? { ...x, ativa: x.ativa === false } : x))),
       mk("Substituir chave", async () => {
-        const nova = prompt(`Cole a nova chave ${NOME_PROVEDOR[k.provedor]} para “${nomeChave(k)}”:`);
-        if (!nova?.trim()) return;
+        const novaBruta = prompt(`Cole a nova chave ${NOME_PROVEDOR[k.provedor]} para “${nomeChave(k)}”:`);
+        if (!novaBruta?.trim()) return;
+        const conferida = window.RaelvidKeys.checkKey(novaBruta);
+        if (!conferida.ok) { $("#statusChave").textContent = "❌ " + conferida.message; return; }
+        const nova = conferida.key;
         $("#statusChave").textContent = "Testando a nova chave…";
         try {
-          await api("/api/key/test", { method: "POST", body: JSON.stringify({ provider: k.provedor }) }, nova.trim());
+          await api("/api/key/test", { method: "POST", body: JSON.stringify({ provider: k.provedor }) }, nova);
           salvarChaves(chaves.map((x) => x.id === k.id
-            ? { ...x, chave: nova.trim(), estado: "ativa", ativa: true, cooldownAte: null, falhasSeguidas: 0 } : x));
+            ? { ...x, chave: nova, estado: "ativa", ativa: true, cooldownAte: null, falhasSeguidas: 0 } : x));
           $("#statusChave").textContent = `✅ Chave de “${nomeChave(k)}” substituída e funcionando.`;
-        } catch (e) { $("#statusChave").textContent = "❌ Nova chave recusada, mantive a antiga. " + e.message; }
+        } catch (e) { $("#statusChave").textContent = "❌ Nova chave recusada, mantive a antiga. " + erroTexto(e); }
       }),
       mk("Editar apelido", () => {
         const novo = prompt("Novo apelido:", k.apelido || "");
@@ -393,9 +400,10 @@ function desenharChaves() {
 desenharChaves();
 
 $("#btnAdicionarChave").onclick = async () => {
-  const valor = $("#novaChave").value.trim();
+  const conferida = window.RaelvidKeys.checkKey($("#novaChave").value);
   const provedor = $("#novaProvedor").value;
-  if (!valor) return $("#statusChave").textContent = "Cole a chave primeiro.";
+  if (!conferida.ok) return $("#statusChave").textContent = "❌ " + conferida.message;
+  const valor = conferida.key;
   if (chaves.some((k) => k.chave === valor)) return $("#statusChave").textContent = "Essa chave já está cadastrada.";
   $("#statusChave").textContent = "Testando a chave (sem gastar vídeo)…";
   try {
@@ -407,7 +415,7 @@ $("#btnAdicionarChave").onclick = async () => {
     $("#novaChave").value = ""; $("#novaApelido").value = "";
     $("#statusChave").textContent = `✅ Chave “${apelido}” (${NOME_PROVEDOR[provedor]}) salva e funcionando. Ela entra no rodízio automaticamente.`;
     msg(`Chave “${apelido}” cadastrada ✅ Agora descreva seu vídeo e toque em Gerar.`);
-  } catch (e) { $("#statusChave").textContent = "❌ " + e.message; }
+  } catch (e) { $("#statusChave").textContent = "❌ " + erroTexto(e); }
 };
 
 /* editar */

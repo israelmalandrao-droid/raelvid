@@ -6,6 +6,29 @@
 (function () {
   const hoje = () => new Date().toISOString().slice(0, 10);
 
+  // Mesma normalização do servidor (src/keyutil.mjs): limpa espaços, aspas
+  // e prefixo "Bearer "; detecta chave mascarada/incompleta.
+  function normalizeKey(raw) {
+    let s = String(raw ?? "").trim();
+    for (let i = 0; i < 3; i++) {
+      const antes = s;
+      s = s.trim().replace(/^["'“”‘’]+/, "").replace(/["'“”‘’]+$/, "").trim();
+      s = s.replace(/^bearer\s+/i, "").trim();
+      if (s === antes) break;
+    }
+    return s;
+  }
+  const KEY_FORMAT_MESSAGE = "Parece que você copiou a chave escondida ou incompleta (com ••• ou faltando um pedaço). Gere outra chave no painel do provedor e copie na hora em que ela aparece inteira na tela — depois ela fica escondida e não dá para copiar de novo.";
+  function checkKey(raw) {
+    const key = normalizeKey(raw);
+    if (!key) return { ok: false, key, code: "missing_key", message: "Cole a chave primeiro." };
+    if (/[•·*…]|\.\.\./.test(key) || /\s/.test(key) || key.length < 10)
+      return { ok: false, key, code: "key_masked", message: KEY_FORMAT_MESSAGE };
+    if (key.length > 300) return { ok: false, key, code: "key_too_long",
+      message: "Isso que você colou é longo demais para ser uma chave. Copie só a chave, sem o resto da página." };
+    return { ok: true, key };
+  }
+
   function classify(status, code) {
     const quota = ["free_requests_exhausted", "insufficient_quota", "budget_exceeded",
       "apikey_budget_exceeded", "project_budget_exceeded", "free_allowance_unavailable"];
@@ -21,6 +44,7 @@
       estado: "ativa", usadosHoje: 0, dia: hoje(), ultimaUsada: null,
       ultimoModelo: null, cooldownAte: null, falhasSeguidas: 0, ativa: true,
       ...k,
+      chave: normalizeKey(k.chave), // v0.2.1: limpa Bearer/aspas de chave já salva
       ativa: k.ativa !== false,
     }));
   }
@@ -132,6 +156,6 @@
     throw lastErr || noneAvailable();
   }
 
-  window.RaelvidKeys = { classify, migrate, refreshDay, available, isUsable, mark,
+  window.RaelvidKeys = { normalizeKey, checkKey, classify, migrate, refreshDay, available, isUsable, mark,
     countUse, move, mask, rotate, recoveryHint, hoje };
 })();
