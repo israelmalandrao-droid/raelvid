@@ -39,7 +39,7 @@ test("chave inválida é marcada e pulada", async () => {
 test("todas esgotadas → erro claro em pt-BR", async () => {
   await assert.rejects(
     () => K.rotate([mk("1"), mk("2", "pollinations")], async () => { throw erro(402, "insufficient_quota"); }),
-    (e) => e.code === "all_keys_exhausted" && /limite de hoje/.test(e.message) && /adicione outra chave/.test(e.message),
+    (e) => e.code === "all_keys_exhausted" && /Nenhuma chave disponível/.test(e.message) && /adicione outra chave/.test(e.message),
   );
   await assert.rejects(
     () => K.rotate([{ ...mk("1"), estado: "esgotada" }], async () => "nunca"),
@@ -49,7 +49,7 @@ test("todas esgotadas → erro claro em pt-BR", async () => {
 
 test("erro comum não troca de chave; foto→vídeo só usa CLōD (filtro)", async () => {
   let n = 0;
-  await assert.rejects(() => K.rotate([mk("1"), mk("2")], async () => { n++; throw erro(503, "model_at_capacity"); }));
+  await assert.rejects(() => K.rotate([mk("1"), mk("2")], async () => { n++; throw erro(400, "invalid_value"); }));
   assert.equal(n, 1);
   const { key } = await K.rotate([mk("1", "pollinations"), mk("2", "clod")], async () => "ok",
     { filter: (k) => k.provedor === "clod" });
@@ -64,7 +64,7 @@ test("dia novo reativa chave esgotada e zera contador; máscara e prioridade", (
   assert.deepEqual(K.move([mk("1"), mk("2"), mk("3")], "3", -1).map((x) => x.id), ["1", "3", "2"]);
   assert.equal(classifyKeyError(429, ""), "quota");
   assert.equal(classifyKeyError(401, ""), "invalid");
-  assert.equal(classifyKeyError(503, "model_at_capacity"), "other");
+  assert.equal(classifyKeyError(503, "model_at_capacity"), "other"); // servidor; no aparelho 5xx é circuit breaker
 });
 
 test("Pollinations: URL oficial de vídeo e teste de chave", async () => {
