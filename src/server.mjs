@@ -12,9 +12,10 @@ const PORT = Number(process.env.PORT || 3000);
 const clod = createClodClient();
 import { createPollinationsClient } from "./pollinations.mjs";
 const pollinations = createPollinationsClient();
+import { checkKeyFormat } from "./keyutil.mjs";
 import { createProviders, PROVIDER_CATALOG, CATALOG_VERIFIED_AT, catalogEntry, serverKeysFromEnv, serverKeysStatus } from "./providers.mjs";
 const providers = createProviders();
-const VERSION = "0.2.0";
+const VERSION = "0.2.1";
 
 // Modo servidor opcional (desligado por padrão): rodízio em memória das
 // chaves de ambiente, com cooldown por chave. Nunca expõe as chaves.
@@ -67,10 +68,11 @@ async function readJson(req, limit = 12 * 1024 * 1024) {
 }
 
 function keyOf(req, body, provider = "clod") {
-  const key = String(req.headers["x-raelvid-key"] || body?.key || "").trim();
-  if (key) {
-    if (key.length > 300) throw new ClodError(401, "invalid_api_key");
-    return key;
+  const raw = String(req.headers["x-raelvid-key"] || body?.key || "");
+  if (raw.trim()) {
+    const checked = checkKeyFormat(raw); // limpa Bearer/aspas/espaços; detecta chave mascarada
+    if (!checked.ok) throw new ClodError(400, checked.code, checked.message);
+    return checked.key;
   }
   // Sem chave do aparelho: só usa chave do servidor se o modo estiver ligado
   // nas variáveis de ambiente E o pedido pedir explicitamente.

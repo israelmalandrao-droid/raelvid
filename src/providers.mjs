@@ -9,13 +9,15 @@ import { createClodClient, buildVideoPayload, pickVideoModels, DEFAULT_VIDEO_MOD
 import { createPollinationsClient, DEFAULT_POLLINATIONS_MODEL } from "./pollinations.mjs";
 import { createAgnesClient, buildAgnesPayload, AGNES_MODEL } from "./agnes.mjs";
 import { createMagicHourClient, buildMagicHourPayload, MAGICHOUR_MODEL } from "./magichour.mjs";
+import { normalizeKey } from "./keyutil.mjs";
 
 export const CATALOG_VERIFIED_AT = "2026-12-29";
 
 export const PROVIDER_CATALOG = [
   {
     id: "clod", name: "CLōD", confirmed: true,
-    signupUrl: "https://app.clod.io",
+    signupUrl: "https://app.clod.io/user/api-keys",
+    keyInstructions: "Link direto: app.clod.io/user/api-keys → Generate Key → preset API ou Full (NÃO Read-only/Billing) → não coloque budget zero → copie a chave inteira na hora em que ela aparece (depois ela fica escondida com ••• e não dá para copiar).",
     docsUrl: "https://api.clod.io/llms.txt",
     freeTier: "3 vídeos grátis por dia por conta, 5 imagens/dia e modelos de texto grátis (50 pedidos/dia). Sem cartão.",
     afterFree: "Depois da cota, créditos pré-pagos a partir de US$ 5 (sem assinatura). No limite, retorna erro — nunca cobra sozinho.",
@@ -120,7 +122,7 @@ export function createProviders(fetchFn = fetch) {
 // RAELVID_AGNES_KEYS, RAELVID_MAGICHOUR_KEYS, RAELVID_POLLINATIONS_KEYS).
 export function serverKeysFromEnv(env = process.env) {
   if (String(env.RAELVID_SERVER_KEYS || "") !== "1") return { enabled: false, keys: {} };
-  const parse = (v) => String(v || "").split(",").map((s) => s.trim()).filter(Boolean);
+  const parse = (v) => String(v || "").split(",").map((s) => normalizeKey(s)).filter(Boolean);
   const keys = {
     clod: parse(env.RAELVID_CLOD_KEYS),
     agnes: parse(env.RAELVID_AGNES_KEYS),

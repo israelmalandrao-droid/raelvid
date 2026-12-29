@@ -3,6 +3,7 @@
 // agnes-video-2.5-flash: 720P, 4–12s, preço de tabela US$0,025/s, promoção US$0/s por tempo limitado.
 // Foto→vídeo exige URL pública da imagem (não aceita upload/data URI aqui), por isso só texto→vídeo.
 import { ClodError, mapError } from "./clod.mjs";
+import { normalizeKey } from "./keyutil.mjs";
 
 export const AGNES_BASE = "https://apihub.agnes-ai.com";
 export const AGNES_MODEL = "agnes-video-2.5-flash";
@@ -37,13 +38,13 @@ export function createAgnesClient(fetchFn = fetch) {
     try {
       res = await fetchFn(`${AGNES_BASE}${path}`, {
         method,
-        headers: { Authorization: `Bearer ${key}`, ...(body ? { "Content-Type": "application/json" } : {}) },
+        headers: { Authorization: `Bearer ${normalizeKey(key)}`, ...(body ? { "Content-Type": "application/json" } : {}) },
         body: body ? JSON.stringify(body) : undefined,
       });
     } catch { throw new ClodError(0, "network"); }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      const code = data?.error?.code || (res.status === 402 ? "insufficient_quota" : "");
+      const code = data?.error?.code || (typeof data?.error === "string" ? data.error : "") || (res.status === 402 ? "insufficient_quota" : "");
       const e = new ClodError(res.status, code, mapError(res.status, code));
       const ra = res.headers?.get?.("retry-after");
       if (ra) e.retryAfter = Number(ra) || null;

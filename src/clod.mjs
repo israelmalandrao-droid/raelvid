@@ -1,5 +1,6 @@
 // Cliente da CLōD (https://api.clod.io/v1) — lógica pura + fetch injetável para testes.
 // A chave do usuário só passa por aqui em memória: nunca é salva nem registrada em log.
+import { normalizeKey } from "./keyutil.mjs";
 
 export const CLOD_BASE = "https://api.clod.io/v1";
 
@@ -60,17 +61,27 @@ export function buildVideoPayload({ model, prompt, seconds, aspect, resolution, 
 }
 
 export function mapError(status, code) {
-  if (status === 401 || code === "invalid_api_key")
-    return "Sua chave não foi aceita. Confira se copiou a chave inteira na tela “Chave grátis”.";
-  if (code === "free_requests_exhausted" || status === 429)
-    return "Você usou os vídeos grátis de hoje. O limite renova à meia-noite (UTC) — tente amanhã ou use créditos na CLōD.";
+  if (code === "insufficient_scope")
+    return "Essa chave foi criada sem permissão para gerar (preset Read-only ou Billing). Crie outra em app.clod.io/user/api-keys escolhendo o preset API ou Full e cole a nova aqui.";
+  if (code === "budget_exceeded" || code === "apikey_budget_exceeded" || code === "project_budget_exceeded")
+    return "Essa chave está com orçamento (budget) zero ou esgotado no painel da CLōD. Abra app.clod.io/user/api-keys, aumente ou remova o budget da chave (não deixe zero) e tente de novo.";
   if (code === "human_check_required")
-    return "A CLōD pede uma confirmação rápida na sua conta antes do primeiro uso grátis. Abra app.clod.io, confirme e tente de novo.";
-  if (code === "free_allowance_unavailable" || code === "insufficient_quota" || code === "budget_exceeded" || status === 402)
-    return "O plano gratuito não liberou essa geração agora (sem saldo/cota). Tente outro modelo ou aguarde o dia seguinte.";
+    return "A CLōD pede uma confirmação rápida na sua conta antes do primeiro uso grátis. Abra app.clod.io, faça a confirmação que aparecer e tente de novo.";
+  if (code === "free_allowance_unavailable")
+    return "A CLōD não liberou o uso gratuito para a sua conta agora (ela pede uma primeira compra de créditos para liberar). Nada foi cobrado. Tente outra chave/provedor no Gerenciador de APIs ou tente mais tarde.";
+  if (code === "ip_not_allowed")
+    return "Essa chave tem trava de IP (IP allow-list) e este endereço não está liberado. Remova a trava de IP da chave em app.clod.io/user/api-keys ou crie outra chave sem trava.";
+  if (code === "model_not_allowed")
+    return "Essa chave não tem permissão para esse modelo. Escolha outro modelo na lista ou crie a chave sem trava de modelos (preset API ou Full).";
+  if (status === 401 || code === "invalid_api_key")
+    return "Sua chave não foi aceita. Confira se copiou a chave inteira, na hora em que ela apareceu — depois ela fica escondida (•••) e copiar de novo não funciona. Se precisar, gere outra em app.clod.io/user/api-keys (preset API ou Full) e cole aqui.";
+  if (code === "free_requests_exhausted" || status === 429)
+    return "Você usou os vídeos grátis de hoje. O limite renova à meia-noite (UTC) — tente amanhã ou use outra chave no Gerenciador de APIs.";
+  if (code === "insufficient_quota" || status === 402)
+    return "Essa conta está sem saldo/cota para gerar agora. Nada foi cobrado. Tente outra chave ou aguarde a cota renovar.";
   if (code === "model_at_capacity" || status === 503)
     return "Esse modelo está ocupado agora. Nada foi cobrado do seu limite — tente de novo em alguns minutos ou troque o modelo.";
-  if (code === "model_not_found" || code === "model_not_allowed" || code === "model_not_supported")
+  if (code === "model_not_found" || code === "model_not_supported")
     return "Esse modelo não está disponível para a sua chave. Escolha outro modelo na lista.";
   if (code === "prompt_too_long") return "O comando ficou longo demais. Encurte um pouco e tente de novo.";
   if (code === "invalid_aspect_ratio") return "Esse modelo não aceita esse formato. Troque o formato (9:16, 16:9 ou 1:1).";
@@ -94,7 +105,7 @@ async function call(fetchFn, path, { key, method = "GET", body, headers = {} } =
     res = await fetchFn(`${CLOD_BASE}${path}`, {
       method,
       headers: {
-        ...(key ? { Authorization: `Bearer ${key}` } : {}),
+        ...(key ? { Authorization: `Bearer ${normalizeKey(key)}` } : {}),
         ...(body ? { "Content-Type": "application/json" } : {}),
         ...headers,
       },
@@ -121,9 +132,31 @@ async function callJson(fetchFn, path, opts) {
 export function createClodClient(fetchFn = fetch) {
   return {
     listModels: (key) => callJson(fetchFn, "/models", { key }),
+    // Teste autenticado sem gerar vídeo nem gastar cota (doc oficial
+    // api.clod.io/llms.txt): /models é catálogo público sem chave, mas COM
+    // chave lista o que ela pode usar e chave inválida responde 401
+    // invalid_api_key (igual em toda rota /v1; headers x-ratelimit-*-requests
+    // só aparecem quando a chave é aceita). Em seguida, GET
+    // /videos/estimate (rota de geração, só preço — não cria job nem cobra)
+    // valida escopo/modelo: insufficient_scope, ip_not_allowed e
+    // model_not_allowed aparecem aqui. Budget zero/human check só surgem na
+    // geração de verdade e têm mensagem própria em mapError.
     testKey: async (key) => {
-      const data = await callJson(fetchFn, "/models", { key });
-      return { ok: true, models: Array.isArray(data?.data) ? data.data.length : 0 };
+      const res = await call(fetchFn, "/models", { key });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const e = new ClodError(res.status, data?.error?.code, mapError(res.status, data?.error?.code));
+        const ra = res.headers?.get?.("retry-after");
+        if (ra) e.retryAfter = Number(ra) || null;
+        throw e;
+      }
+      const accepted = !!(res.headers?.get?.("x-ratelimit-limit-requests") ||
+        res.headers?.get?.("x-ratelimit-remaining-requests"));
+      const estimate = await callJson(fetchFn,
+        `/videos/estimate?model=${encodeURIComponent(DEFAULT_VIDEO_MODEL)}&seconds=5`, { key });
+      return { ok: true, authenticated: true, acceptedHeaders: accepted,
+        models: Array.isArray(data?.data) ? data.data.length : 0,
+        estimate: estimate?.estimated_cost ?? estimate?.cost ?? null };
     },
     chat: async (key, messages, models = FREE_CHAT_MODELS) => {
       let lastErr;

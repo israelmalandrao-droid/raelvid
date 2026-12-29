@@ -4,6 +4,7 @@
 // conta grátis sem cartão com créditos no cadastro; no Free, LTX 2.5 em 480p,
 // clipe de 5s sem áudio = 120 créditos, duração até 10s no Free.
 import { ClodError, mapError } from "./clod.mjs";
+import { normalizeKey } from "./keyutil.mjs";
 
 export const MAGICHOUR_BASE = "https://api.magichour.ai";
 export const MAGICHOUR_MODEL = "ltx-2.5";
@@ -43,13 +44,13 @@ export function createMagicHourClient(fetchFn = fetch) {
     try {
       res = await fetchFn(`${MAGICHOUR_BASE}${path}`, {
         method,
-        headers: { Authorization: `Bearer ${key}`, ...(body ? { "Content-Type": "application/json" } : {}) },
+        headers: { Authorization: `Bearer ${normalizeKey(key)}`, ...(body ? { "Content-Type": "application/json" } : {}) },
         body: body ? JSON.stringify(body) : undefined,
       });
     } catch { throw new ClodError(0, "network"); }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      const code = data?.error?.code || (res.status === 402 ? "insufficient_quota" : "");
+      const code = data?.error?.code || (typeof data?.error === "string" ? data.error : "") || (res.status === 402 ? "insufficient_quota" : "");
       const e = new ClodError(res.status, code, mapError(res.status, code));
       const ra = res.headers?.get?.("retry-after");
       if (ra) e.retryAfter = Number(ra) || null;

@@ -2,6 +2,7 @@
 // Vídeo síncrono: GET /video/{prompt}?model=&duration=&aspectRatio= retorna MP4.
 // A chave só passa em memória; nunca é salva nem registrada.
 import { ClodError, mapError } from "./clod.mjs";
+import { normalizeKey } from "./keyutil.mjs";
 
 export const POLLINATIONS_BASE = "https://gen.pollinations.ai";
 export const DEFAULT_POLLINATIONS_MODEL = "alibaba/wan-2.2-fast";
@@ -20,7 +21,7 @@ export function createPollinationsClient(fetchFn = fetch) {
     let res;
     try {
       res = await fetchFn(path.startsWith("http") ? path : `${POLLINATIONS_BASE}${path}`, {
-        headers: { Authorization: `Bearer ${key}` },
+        headers: { Authorization: `Bearer ${normalizeKey(key)}` },
       });
     } catch { throw new ClodError(0, "network"); }
     return res;
@@ -38,7 +39,7 @@ export function createPollinationsClient(fetchFn = fetch) {
       const res = await call(buildPollinationsVideoUrl(opts), key);
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        const code = data?.error?.code || (res.status === 402 ? "insufficient_quota" : "");
+        const code = data?.error?.code || (typeof data?.error === "string" ? data.error : "") || (res.status === 402 ? "insufficient_quota" : "");
         const e = new ClodError(res.status, code, mapError(res.status, code));
         const ra = res.headers?.get?.("retry-after");
         if (ra) e.retryAfter = Number(ra) || null;
